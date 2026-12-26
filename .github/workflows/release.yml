@@ -1,0 +1,86 @@
+name: Release
+
+# Only the owner starts this, with "Run workflow". It builds and signs the version in the file VERSION
+# and publishes it. Every Mac with Intent Mode then offers it as "Update available".
+on:
+  workflow_dispatch:
+    inputs:
+      news:
+        description: "What's new, in one line. It's shown on the Mac"
+        required: true
+        default: 'Improvements and fixes'
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases are only made from the branch main. Choose it under 'Use workflow from'."
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - name: Check that everything is ready
+        env:
+          INTENTMODE_SIGNING_PASSWORD: ${{ secrets.INTENTMODE_SIGNING_PASSWORD }}
+        run: |
+          NEW="$(tr -d ' \n' < VERSION)"
+          [[ "$NEW" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION isn't a version like 0.5.0."; exit 1; }
+          if [ "${#INTENTMODE_SIGNING_PASSWORD}" -lt 40 ]; then
+            echo "::error::The secret INTENTMODE_SIGNING_PASSWORD is missing or shorter than 40 characters."
+            exit 1
+          fi
+          GREEN="$(gh run list --workflow build.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)"
+          [ "$GREEN" -gt 0 ] || { echo "::error::The tests of this version aren't finished, or something failed. Look at 'Tests' on the Actions page."; exit 1; }
+          LAST="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // ""')"
+          if [ -n "$LAST" ]; then
+            if [ "$(printf '%s\n%s\n' "${LAST#v}" "$NEW" | sort -V | tail -1)" != "$NEW" ] || [ "${LAST#v}" = "$NEW" ]; then
+              echo "::error::$NEW isn't newer than the last release, $LAST. There is nothing new to release."
+              exit 1
+            fi
+          fi
+          echo "NEW=$NEW" >> "$GITHUB_ENV"
+          echo "LAST=$LAST" >> "$GITHUB_ENV"
+
+      - name: Build and sign
+        env:
+          INTENTMODE_SIGNING_PASSWORD: ${{ secrets.INTENTMODE_SIGNING_PASSWORD }}
+          NEWS: ${{ inputs.news }}
+        run: |
+          bash scripts/build.sh "$NEWS"
+          bash scripts/check-release.sh
+
+      - name: Same key as last time
+        if: env.LAST != ''
+        run: |
+          mkdir last
+          gh release download "$LAST" --pattern '*.tar.gz' --dir last
+          tar -C last -xzf last/*.tar.gz
+          if ! cmp last/*/Resources/update_pubkey.b64 "build/IntentMode-$NEW/Resources/update_pubkey.b64"; then
+            echo "::error::The password isn't the one of the last release, so the Mac would refuse this update. Nothing was published."
+            exit 1
+          fi
+
+      - name: Publish
+        env:
+          NEWS: ${{ inputs.news }}
+        run: |
+          gh release create "v$NEW" "build/Intent-Mode-$NEW.zip" "build/IntentMode-$NEW.tar.gz" --target "$GITHUB_SHA" --title "Intent Mode $NEW" \
+            --notes "$NEWS
+
+          **First install:** download \`Intent-Mode-$NEW.zip\`, open it and read \`Guide.html\`.
+          **Update:** nothing to download. The Mac shows *Update available* by itself."

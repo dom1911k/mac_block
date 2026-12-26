@@ -4,13 +4,13 @@ import Foundation
 /// Changing a list here counts as a rule change: stricter at once, looser after 24 hours while lock-down is on.
 public struct Place: Equatable {
     public let name: String
-    public let category: Category
+    public let category: SiteCategory
     public let sites: [String]
     public let apps: [String]
     /// The name used in the rules, and the page that opens.
     public var id: String { sites.first ?? apps[0] }
 
-    init(_ name: String, _ category: Category, _ sites: [String] = [], apps: [String] = []) {
+    init(_ name: String, _ category: SiteCategory, _ sites: [String] = [], apps: [String] = []) {
         self.name = name; self.category = category; self.sites = sites; self.apps = apps
     }
     func has(site: String) -> Bool { sites.contains { site == $0 || site.hasSuffix("." + $0) } }

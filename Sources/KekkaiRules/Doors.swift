@@ -3,10 +3,10 @@ import Foundation
 // MARK: what an app or site is
 
 /// Strictest first: a place on two lists counts as the first one.
-public let closedCategories: [Category] = [.filtered, .bypass, .aimless, .streaming, .games, .chess, .marketplace, .shopping]
-public let doorCategories: [Category] = [.claude, .mail, .japanese, .book, .bass_check]
+public let closedCategories: [SiteCategory] = [.filtered, .bypass, .aimless, .streaming, .games, .chess, .marketplace, .shopping]
+public let doorCategories: [SiteCategory] = [.claude, .mail, .japanese, .book, .bass_check]
 
-private func onList(_ list: [String], _ category: Category, _ place: String, site: Bool) -> Bool {
+private func onList(_ list: [String], _ category: SiteCategory, _ place: String, site: Bool) -> Bool {
     let prefix = category.rawValue + ":"
     return list.contains { entry in
         guard entry.hasPrefix(prefix) else { return false }
@@ -16,7 +16,7 @@ private func onList(_ list: [String], _ category: Category, _ place: String, sit
 }
 
 /// Sorts an app on the phone. A new app is open unless it's a browser or on a list. Names are never guessed from.
-public func sortApp(app: String, system: Bool, browser: String?, rules: Rules) -> Category {
+public func sortApp(app: String, system: Bool, browser: String?, rules: Rules) -> SiteCategory {
     if system { return .system }
     if rules.list(.tools).contains(app) { return .tool }
     let closed = rules.list(.closed)
@@ -26,7 +26,7 @@ public func sortApp(app: String, system: Bool, browser: String?, rules: Rules) -
 }
 
 /// Sorts a program on a computer. Closed lists come first, so nothing on them can be made a tool.
-public func sortProgram(app: String, system: Bool, rules: Rules) -> Category {
+public func sortProgram(app: String, system: Bool, rules: Rules) -> SiteCategory {
     let closed = rules.list(.closed)
     if let c = closedCategories.first(where: { onList(closed, $0, app, site: false) }) { return c }
     if system { return .system }
@@ -36,25 +36,25 @@ public func sortProgram(app: String, system: Bool, rules: Rules) -> Category {
 }
 
 /// Sorts a site, on any device. Subdomains count as the site.
-public func sortSite(site: String, rules: Rules) -> Category {
+public func sortSite(site: String, rules: Rules) -> SiteCategory {
     let closed = rules.list(.closed), places = rules.list(.door_places)
     return closedCategories.first { onList(closed, $0, site, site: true) }
         ?? doorCategories.first { onList(places, $0, site, site: true) } ?? .web
 }
 
 /// Whether an app or site may be on screen while a door is open. `chosen` is the one place it was opened for, or "web".
-public func mayStay(door: Door, chosen: String?, place: String, category: Category, rules: Rules) -> Bool {
+public func mayStay(door: Door, chosen: String?, place: String, category: SiteCategory, rules: Rules) -> Bool {
     if [.system, .tool, .open].contains(category) { return true }
     return rules.list(.door_opens).contains("\(door.rawValue):\(category.rawValue)") && (chosen == nil || chosen == "web" || chosen == place)
 }
 
 /// A door that opens by itself beside an open one, or nil: "Claude and coding" during a planned session.
-public func sideDoor(door: Door, category: Category, rules: Rules) -> Door? {
+public func sideDoor(door: Door, category: SiteCategory, rules: Rules) -> Door? {
     Door.allCases.first { rules.list(.side_doors).contains("\(door.rawValue):\($0.rawValue)") && rules.list(.door_opens).contains("\($0.rawValue):\(category.rawValue)") }
 }
 
 /// A link that opens in a Custom Tab on the phone.
-public func customTab(from_payment_app: Bool, site: String, category: Category, rules: Rules) -> Answer {
+public func customTab(from_payment_app: Bool, site: String, category: SiteCategory, rules: Rules) -> Answer {
     if [.filtered, .bypass, .aimless, .streaming].contains(category) { return .no(.not_behind_this_door) }
     if rules.list(.tab_places).contains(where: { site == $0 || site.hasSuffix("." + $0) }) { return .yes(seconds: nil, wait_s: 0) }
     return from_payment_app ? .yes(seconds: rules.int(.payment_page_min) * 60, wait_s: 0) : .no(.not_behind_this_door)
@@ -99,13 +99,13 @@ public struct Ask {
     public var known: Known
     public var rules: Rules
     public var door: Door
-    public var category: Category
+    public var category: SiteCategory
     public var text: String?
     public var plan: String?
     public var place: String?
 
     public init(now: Moment, today: String, tz: TimeZone, device: Device, online: Bool, known: Known, rules: Rules,
-                door: Door, category: Category, text: String? = nil, plan: String? = nil, place: String? = nil) {
+                door: Door, category: SiteCategory, text: String? = nil, plan: String? = nil, place: String? = nil) {
         self.now = now; self.today = today; self.tz = tz; self.device = device; self.online = online; self.known = known
         self.rules = rules; self.door = door; self.category = category; self.text = text; self.plan = plan; self.place = place
     }

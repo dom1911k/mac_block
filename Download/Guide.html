@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Intent Mode: the guide</title>
+<style>
+  body { font: 17px/1.55 -apple-system, system-ui, sans-serif; max-width: 44rem; margin: 3rem auto; padding: 0 1.2rem; color: #1d1d1f; background: #fff; }
+  h1 { font-size: 2rem; margin-bottom: .3rem; }
+  h2 { font-size: 1.35rem; margin: 2.6rem 0 .5rem; }
+  li { margin: .35rem 0; }
+  code { font: 15px ui-monospace, Menlo, monospace; }
+  .line { display: block; padding: .8rem 1rem; margin: .8rem 0; background: #f2f2f4; border-radius: 8px; font-size: 18px; user-select: all; }
+  .note { padding: .8rem 1rem; background: #fff6dc; border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { text-align: left; vertical-align: top; padding: .5rem .8rem .5rem 0; border-top: 1px solid #ddd; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #1c1c1e; color: #f2f2f4; } .line { background: #2c2c2e; } .note { background: #4a3c10; } td, th { border-color: #444; }
+  }
+  @media print { body { margin: 0; } h2 { break-after: avoid; } }
+</style>
+</head>
+<body>
+<h1>Intent Mode</h1>
+<p>Three files, in this order. Do step 1 on its own, before anything is installed.</p>
+<p class="note"><b>Print this page or open it on your phone.</b> You can't see it in Recovery Mode.</p>
+
+<h2>Opening a file the first time</h2>
+<p>macOS doesn't know who made these files, so it asks once.</p>
+<ol>
+  <li>Double-click the file. macOS says that it can't check it. Click <b>Done</b>, not <i>Move to Trash</i>.</li>
+  <li>Open <b>System Settings</b>, then <b>Privacy &amp; Security</b>, and scroll down.</li>
+  <li>Next to the name of the file, click <b>Open Anyway</b> and type your password.</li>
+</ol>
+<p>The other files then open with a plain double-click.</p>
+
+<h2>1. Practice the way out</h2>
+<p>This puts something harmless on the Mac that does nothing. You then remove it in Recovery Mode. That way you know that the way out works before you ever need it.</p>
+<ol>
+  <li>Double-click <b>1 Practice the way out</b> and type your password.</li>
+  <li>Shut the Mac down: Apple menu, <b>Shut Down</b>.</li>
+  <li>Press the power button and <b>hold it</b> until you see <i>Loading startup options</i>.</li>
+  <li>Click <b>Options</b>, then <b>Continue</b>. Choose your account and type your password.</li>
+  <li>In the menu bar at the top: <b>Utilities</b>, then <b>Terminal</b>.</li>
+  <li>Type this line and press Enter. It has to say <b>DONE</b>.
+    <code class="line">sh /Volumes/*/Users/Shared/intentoff</code></li>
+  <li>Apple menu, <b>Restart</b>.</li>
+  <li>Wait a minute and check that a website opens. Then open <b>1 Practice the way out</b> again. It tells you whether it worked.</li>
+</ol>
+<p><b>The keyboard types the wrong characters?</b> The layout is at the top right of the menu bar.<br>
+<b>It says "No such file"?</b> Close Terminal and open <b>Disk Utility</b>. Click <b>Data</b> on the left, then <b>Mount</b>. Then try the line again.</p>
+
+<h2>2. Try for 20 minutes</h2>
+<ol>
+  <li>Save your work. Programs that aren't on your lists are closed.</li>
+  <li>Double-click <b>2 Try for 20 minutes</b> and type your password.</li>
+  <li>The screen asks "What are you here for?". Try the doors.</li>
+</ol>
+<p>After 20 minutes everything is removed by itself. It's also removed when you click <b>Stop the test</b> in the yellow bar, or when you restart the Mac.</p>
+
+<h2>3. Install</h2>
+<p>Save your work, double-click <b>3 Install</b> and type your password. From then on it starts with the Mac.</p>
+<p>Then open <b>My page</b> and add your document, your programs, your sites and your Chrome extensions.</p>
+
+<h2>What does what</h2>
+<table>
+  <tr><th>Doors</th><td>One tap opens a door with its own sites. Two minutes before the end, one tap goes on.</td></tr>
+  <tr><th>Something else</th><td>Say in three words what you're looking for. After a short wait the web is open for 20 minutes. The wait grows during the day.</td></tr>
+  <tr><th>I need this now</th><td>Opens the web at once. Always, also right after a restart. Not the aimless list.</td></tr>
+  <tr><th>Exception</th><td>One aimless site for 5 minutes, with a reason and a wait.</td></tr>
+  <tr><th>Maintenance</th><td>System Settings, the App Store and updates.</td></tr>
+  <tr><th>My page</th><td>Your own sites, programs, Chrome extensions and document.</td></tr>
+</table>
+
+<h2>A page doesn't load?</h2>
+<p>Click <b>Not loading?</b> in the small timer at the top right. It lists what was refused. Add what the page needs, and load it again.</p>
+<p><b>Hotel or train Wi-Fi with a login page:</b> it doesn't open while Intent Mode is on. Use <b>Emergency off</b>, sign in to the Wi-Fi, and then choose <b>Turn it on now</b> in the menu bar.</p>
+
+<h2>Ways out</h2>
+<table>
+  <tr><th>Emergency off</th><td>On the screen, with your Mac password. The Mac is completely normal until 04:00.</td></tr>
+  <tr><th>Remove Intent Mode</th><td>On <b>My page</b>. For good. While lock-down is on, it takes 24 hours.</td></tr>
+  <tr><th>Recovery Mode</th><td>The line from step 1. Always works.
+    <code class="line">sh /Volumes/*/Users/Shared/intentoff</code></td></tr>
+</table>
+<p>If the file <b>Remove everything</b> is still here, it does the same as removing it on My page. While lock-down is on it doesn't work.</p>
+</body>
+</html>

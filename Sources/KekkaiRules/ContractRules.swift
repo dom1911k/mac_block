@@ -107,5 +107,4 @@ let contractRulesJSON = #"""
     }
   }
 }
-
 """#

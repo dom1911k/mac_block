@@ -28,7 +28,7 @@ public struct Access: Equatable {
         /// Caught by the category filter. Never shown anywhere.
         case filtered
         /// On a list, and this door doesn't open that list.
-        case closed(Category)
+        case closed(SiteCategory)
         /// On no list. Can be added on "My page".
         case unknown
     }
@@ -66,7 +66,7 @@ public struct Access: Equatable {
         case allowed
         /// Allowed only as long as this door is open. Running programs may stay without internet, so no work gets lost.
         case whileOpen
-        case closed(Category)
+        case closed(SiteCategory)
         /// On no list: "Open today" and "Always allow" are offered.
         case unknown
         /// System Settings and the App Store.

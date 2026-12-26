@@ -124,7 +124,7 @@ public struct Gate {
     }
 
     private func ask(_ door: Door, text: String? = nil, place: String? = nil) -> Answer {
-        let category: Category
+        let category: SiteCategory
         switch door {
         case .claude: category = .claude
         case .mail: category = .mail
@@ -383,7 +383,7 @@ public struct Gate {
         return changed("Added \(site): \(target.name)", stricter: target.isClosedList)
     }
 
-    private static func order(_ c: Category) -> Int {
+    private static func order(_ c: SiteCategory) -> Int {
         (closedCategories + doorCategories).firstIndex(of: c) ?? 99
     }
 

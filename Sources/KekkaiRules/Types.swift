@@ -8,7 +8,7 @@ public enum Door: String, Codable, CaseIterable {
 }
 
 /// What an app or site counts as.
-public enum Category: String, Codable, CaseIterable {
+public enum SiteCategory: String, Codable, CaseIterable {
     case system, tool, open
     case web, other_browser, filtered, bypass, aimless, streaming, games
     case chess, marketplace, claude, shopping, program, mail, japanese, book, bass_check

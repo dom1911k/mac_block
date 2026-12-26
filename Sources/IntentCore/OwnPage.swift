@@ -19,7 +19,7 @@ public struct OwnPage: Codable, Equatable {
             }
         }
         /// What a site on this list counts as.
-        var category: Category? {
+        var category: SiteCategory? {
             switch self {
             case .everywhere: return nil
             case .claude: return .claude
