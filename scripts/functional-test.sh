@@ -128,7 +128,7 @@ for n in time.apple.com sync.ankiweb.net gateway.icloud.com; do yes "$n is open"
 no  "a fixed address doesn't work either"     loads https://1.1.1.1
 no  "another name server doesn't either"      dig @8.8.8.8 +time=2 +tries=1 example.com A
 yes "the call ports are open"                 bash -c "sudo pfctl -a com.apple/000.intentmode -s rules | grep -q 3478"
-yes "Chrome follows the settings" swift - <<'S'
+cat > /tmp/chrome.swift <<'S'
 import Foundation
 let id = "com.google.Chrome" as CFString
 CFPreferencesAppSynchronize(id)
@@ -136,6 +136,8 @@ func forced(_ k: String) -> Bool { CFPreferencesAppValueIsForced(k as CFString, 
 let list = CFPreferencesCopyAppValue("ExtensionInstallBlocklist" as CFString, id) as? [String]
 exit(forced("DnsOverHttpsMode") && forced("IncognitoModeAvailability") && list == ["*"] ? 0 : 1)
 S
+yes "Chrome follows the settings"             swift /tmp/chrome.swift
+no  "…which that check would notice"          bash -c "sed 's/com.google.Chrome/com.example.none/' /tmp/chrome.swift > /tmp/none.swift && swift /tmp/none.swift"
 
 echo "== Removing it on My page"
 no  "not without the password"         send uninstall

@@ -31,8 +31,13 @@ jobs:
       fail-fast: false
       matrix:
         part: [ways-out, doors, guarding]
+        include:
+          - os: macos-latest
+          # One part on an older macOS.
+          - part: doors
+            os: macos-15
     name: ${{ matrix.part }}
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
