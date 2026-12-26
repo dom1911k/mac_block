@@ -10,7 +10,8 @@ set -u
 PART="${1:?which part?}"
 cd "$(dirname "$0")/.."
 VER="$(tr -d ' \n' < VERSION)"
-SETUP="$PWD/build/Intent Mode/files/setup.sh"
+FILES="$PWD/build/Intent Mode"
+SETUP="$FILES/files/setup.sh"
 BASE="/Library/Application Support/IntentMode"
 ART="$PWD/ci-artifacts"; mkdir -p "$ART"
 PASS=0; FAIL=0; FAILED=""
@@ -92,21 +93,25 @@ echo "It's $(date) on this Mac"
 case "$PART" in
 ways-out)
 echo "== Practice"
-no  "the installer refuses before the practice" sudo bash "$SETUP" root-test 5
-yes "the practice puts its stand-in there"      sudo bash "$SETUP" root-practice
+no  "the test refuses before the practice"      "$FILES/2 Try for 20 minutes.command"
+no  "the installer refuses too"                 "$FILES/3 Install.command"
+no  "…also without its first questions"         sudo bash "$SETUP" root-test 5
+yes "the practice puts its stand-in there"      "$FILES/1 Practice the way out.command"
+yes "opened again too early, it explains"       bash -c "'$FILES/1 Practice the way out.command' | grep -q \"hasn't run yet\""
 yes "…a job that does nothing"                  plutil -lint /Library/LaunchDaemons/com.intentmode.daemon.plist
 no  "the installer still refuses"               sudo bash "$SETUP" root-install
 yes "the line for Recovery Mode"                bash -c "sudo sh /System/Volumes/Data/Users/Shared/intentoff | grep -q ^DONE"
 no  "the installer still refuses"               sudo bash "$SETUP" root-install
 sudo launchctl bootstrap system /Library/LaunchDaemons/com.intentmode.cleanup.plist   # what the restart would do
 yes "the job after the restart tidies up"       until_ok 40 grep -q "recovered booted" /Library/Preferences/com.intentmode.recovery
-sleep 1; normal
+yes "the practice file says that it worked"     bash -c "'$FILES/1 Practice the way out.command' | grep -q 'It worked'"
+normal
 
-echo "== The 20-minute test (here 6 minutes)"
-sudo bash "$SETUP" root-test 6 || { echo "  ✗ it didn't start"; FAIL=1; exit 1; }
+echo "== The 20-minute test"
+"$FILES/2 Try for 20 minutes.command" </dev/null || { echo "  ✗ it didn't start"; FAIL=1; exit 1; }
 yes "the screen runs"                 until_ok 15 runs IntentScreen.app/Contents/MacOS/IntentScreen
 yes "locked"                          is "s['state']" locked
-yes "it says that it's a test"        is "s['testEndsIn'] > 200" True
+yes "it says that it's a test"        is "1100 < s['testEndsIn'] <= 1200" True
 no  "no lock-down during the test"    sudo intentmode send lockdown_on --user imtest
 yes "names go through Intent Mode"    until_ok 15 bash -c "networksetup -getdnsservers '$SVC' | grep -q '^127.0.0.1$'"
 yes "https://example.com is closed"   refused example.com
@@ -115,7 +120,7 @@ yes "Stop the test"                   send stop_test
 until_ok 30 bash -c "! test -e '$BASE'"; sleep 2; normal
 
 echo "== Install"
-sudo bash "$SETUP" root-install || { echo "  ✗ it didn't start"; FAIL=1; exit 1; }
+"$FILES/3 Install.command" </dev/null || { echo "  ✗ it didn't start"; FAIL=1; exit 1; }
 yes "it starts with the Mac"          sudo launchctl print system/com.intentmode.daemon
 yes "the screen runs"                 until_ok 15 runs IntentScreen.app/Contents/MacOS/IntentScreen
 no  "installing twice is refused"     sudo bash "$SETUP" root-install
@@ -143,6 +148,12 @@ echo "== Removing it on My page"
 no  "not without the password"         send uninstall
 yes "with it, at once"                 sudo intentmode send uninstall
 until_ok 40 bash -c "! test -e '$BASE'"; sleep 2; normal
+
+echo "== Installing again, and removing it with the file"
+yes "it installs again"                "$FILES/3 Install.command"
+yes "nothing is left of before"        is "s['doors'][0]['detail']" "45 min · 3 h left today"
+yes "Remove everything"                "$FILES/Remove everything.command"
+sleep 1; normal
 ;;
 doors)
 start
