@@ -13,7 +13,7 @@ for name in "Data" "Macintosh HD - Data"; do
   # The line from the guide, only with another start of the path. Every sh that Recovery Mode could use.
   for sh in sh bash dash zsh; do
     command -v $sh >/dev/null || continue
-    $sh "$T"/Volumes/*/Users/Shared/intentoff | grep -q "^DONE"
+    $sh "$T"/Volumes/*/Users/Shared/intentoff | grep "^DONE" >/dev/null
   done
   [ "$(cd "$D" && find . -type f | sort | tr '\n' ' ')" = "./Library/LaunchDaemons/com.example.other.plist ./Library/LaunchDaemons/com.intentmode.cleanup.plist ./Library/Preferences/com.intentmode.recovery ./Users/Shared/intentoff " ]
   [ "$(cat "$D/Library/Preferences/com.intentmode.recovery")" = recovered ]

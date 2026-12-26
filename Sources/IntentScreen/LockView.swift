@@ -264,8 +264,9 @@ struct BottomBar: View {
             }
             .buttonStyle(.plain)
             HStack(spacing: 8) {
-                if model.panel != .none { Button("Back") { model.panel = .none }.buttonStyle(Soft(strong: true)).keyboardShortcut(.cancelAction) }
-                if let m = model.status?.maintenance {
+                if model.panel != .none {
+                    Button("Back") { model.panel = .none }.buttonStyle(Soft(strong: true)).keyboardShortcut(.cancelAction)
+                } else if let m = model.status?.maintenance {
                     Button("Maintenance · \(m.detail)") { model.open("maintenance") }.buttonStyle(Soft()).help("System Settings, App Store and updates")
                 }
                 if model.status?.exceptionWait != nil { Button("Exception") { model.showException() }.buttonStyle(Soft()) }
