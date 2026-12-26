@@ -73,7 +73,7 @@ finish() {
 }
 trap finish EXIT
 # If something hangs, stop early enough to still see where.
-trap 'echo; echo "✗ TOOK TOO LONG"; ps -axo pid,etime,command | grep -iE "intentmode|setup.sh|dig|curl|open|swift" | grep -v grep | cut -c1-200; finish late' TERM
+trap 'echo; echo "✗ TOOK TOO LONG"; shot too-long; ps -axo pid,etime,command | grep -iE "intentmode|setup.sh|dig|curl|open|swift" | grep -v grep | cut -c1-200; finish late' TERM
 ( sleep 720; kill -TERM $$; sudo pkill -P $$ ) >/dev/null 2>&1 </dev/null &
 
 # What the first part tests: practised, installed.
@@ -195,11 +195,13 @@ yes "it can be taken back"             send cancel
 yes "Done"                             send end
 
 echo "== Programs"
-open -a TextEdit; sleep 3
+# Otherwise macOS asks whether this download may be opened, and waits for a click.
+sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app" 2>/dev/null
+limited open -a TextEdit; sleep 3
 yes "TextEdit stays open"              runs TextEdit.app/Contents/MacOS/TextEdit
-open -a "Google Chrome" --args --no-first-run; sleep 5
+limited open -a "Google Chrome" --args --no-first-run; sleep 5
 no  "Chrome is closed without a door"  runs "Google Chrome.app/Contents/MacOS/Google Chrome"
-open -a "System Settings"; sleep 4
+limited open -a "System Settings"; sleep 4
 no  "System Settings is closed"        runs "System Settings.app/Contents/MacOS"
 mkdir -p "$HOME/Applications"; cp -R /System/Applications/Calculator.app "$HOME/Applications/Unknown.app" 2>/dev/null
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.example.unknown" "$HOME/Applications/Unknown.app/Contents/Info.plist"
@@ -215,14 +217,19 @@ unknown
 yes "…now it stays"                    runs Unknown.app/Contents/MacOS
 pkill -f Unknown.app
 yes "Maintenance"                      send open --door maintenance
-open -a "System Settings"; sleep 4
+limited open -a "System Settings"; sleep 4
 yes "…opens System Settings"           runs "System Settings.app/Contents/MacOS"
 yes "Done"                             send end
 until_ok 10 bash -c "! pgrep -f 'System Settings.app/Contents/MacOS'"
 no  "…and closes them again"           runs "System Settings.app/Contents/MacOS"
 send open --door mail >/dev/null
-open -a "Google Chrome" --args --no-first-run; sleep 5
-yes "Chrome opens with a door"         runs "Google Chrome.app/Contents/MacOS/Google Chrome"
+limited open -a "Google Chrome" --args --no-first-run; sleep 5
+yes "Chrome opens with a door"         until_ok 30 runs "Google Chrome.app/Contents/MacOS/Google Chrome"
+sleep 5
+yes "…and stays open"                  runs "Google Chrome.app/Contents/MacOS/Google Chrome"
+sleep 3; shot 5-chrome
+yes "Done"                             send end
+yes "…and closes with it"              until_ok 10 bash -c "! pgrep -f 'Google Chrome.app/Contents/MacOS/Google Chrome'"
 ;;
 guarding)
 start
