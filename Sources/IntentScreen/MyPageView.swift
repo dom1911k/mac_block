@@ -40,12 +40,12 @@ struct MyPageView: View {
             Text(detail).font(.system(size: 12)).foregroundColor(Look.soft).fixedSize(horizontal: false, vertical: true)
         }
     }
-    private func row(_ e: MyPage.Entry, _ waiting: String = "opens in", remove: (() -> Void)?) -> some View {
+    private func row(_ name: String, _ opensIn: Int? = nil, remove: @escaping () -> Void) -> some View {
         HStack {
-            Text(e.name).font(.system(size: 13)).lineLimit(1)
-            if let s = e.opensIn { Text("\(waiting) \(spoken(s))").font(.system(size: 11)).foregroundColor(Look.soft) }
+            Text(name).font(.system(size: 13)).lineLimit(1)
+            if let s = opensIn { Text("opens in \(spoken(s))").font(.system(size: 11)).foregroundColor(Look.soft) }
             Spacer()
-            if let remove { Button("Remove", action: remove).buttonStyle(Soft(small: true)).disabled(model.busy) }
+            Button("Remove", action: remove).buttonStyle(Soft(small: true)).disabled(model.busy)
         }
     }
 
@@ -75,7 +75,7 @@ struct MyPageView: View {
                 ForEach(p.groups.filter { !$0.sites.isEmpty }) { g in
                     Text(g.name).font(.system(size: 12, weight: .semibold)).foregroundColor(Look.soft).padding(.top, 4)
                     ForEach(g.sites) { e in
-                        row(e) { model.change(IPCRequest("site_remove", place: g.id, id: e.id)) }
+                        row(e.name, e.opensIn) { model.change(IPCRequest("site_remove", place: g.id, id: e.id)) }
                     }
                 }
             }
@@ -92,7 +92,7 @@ struct MyPageView: View {
         return Card {
             VStack(alignment: .leading, spacing: 10) {
                 title("Programs", "Allowed all the time. Everything that comes with macOS is allowed already, and Anki too.")
-                ForEach(p.apps) { e in row(e) { model.change(IPCRequest("app_remove", id: e.id)) } }
+                ForEach(p.apps) { e in row(e.name, e.opensIn) { model.change(IPCRequest("app_remove", id: e.id)) } }
                 Field(prompt: "Add a program: type its name", text: $appSearch)
                 if !appSearch.isEmpty {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
@@ -112,7 +112,7 @@ struct MyPageView: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 title("Chrome extensions", "Only these can be installed. Copy the link of the extension's page in the Chrome Web Store and paste it here.")
-                ForEach(p.extensions) { e in row(e) { model.change(IPCRequest("extension_remove", id: e.id)) } }
+                ForEach(p.extensions) { e in row(e.name, e.opensIn) { model.change(IPCRequest("extension_remove", id: e.id)) } }
                 HStack {
                     Field(prompt: "https://chromewebstore.google.com/detail/…", text: $ext) { addExtension() }
                     Button("Allow") { addExtension() }.buttonStyle(Soft(strong: true)).disabled(ext.isEmpty || model.busy)
@@ -127,7 +127,7 @@ struct MyPageView: View {
             VStack(alignment: .leading, spacing: 10) {
                 title("My document", "Gets its own button next to Mail, Docs and Sheets. The link stays on this Mac.")
                 if let d = p.document {
-                    row(.init(id: "document", name: d, opensIn: nil)) { model.change(IPCRequest("document_set", text: "")) }
+                    row(d) { model.change(IPCRequest("document_set", text: "")) }
                 } else {
                     HStack {
                         Field(prompt: "https://docs.google.com/…", text: $document) { setDocument() }
