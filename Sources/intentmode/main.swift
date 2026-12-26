@@ -39,8 +39,8 @@ do {
         guard args.count > 1, let key = option("key") else { stop("intentmode verify <folder> --key <file>") }
         print("version \(try PackageTool.verify(root: args[1], publicKey: PackageTool.loadKey(key)).version) is signed correctly")
     case "status", "send":
-        let cmd = args[0] == "status" ? "status" : (args.count > 1 ? args[1] : stop("which command?"))
-        let r = try IPCClient.send(IPCRequest(cmd, door: option("door"), text: option("text"), place: option("place"), id: option("id"), user: option("user")))
+        guard args[0] == "status" || args.count > 1 else { stop("intentmode send <command>") }
+        let r = try IPCClient.send(IPCRequest(args[0] == "status" ? "status" : args[1], door: option("door"), text: option("text"), place: option("place"), id: option("id"), user: option("user")))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         print(String(decoding: try encoder.encode(r), as: UTF8.self))

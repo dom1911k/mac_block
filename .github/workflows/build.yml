@@ -17,6 +17,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Compile every program, and show all errors at once
+        run: |
+          bad=0
+          for t in intentmoded intentguard intentmode IntentScreen; do swift build --target $t -Xswiftc -DINTENTMODE_CI || bad=1; done
+          exit $bad
       - run: swift test
       - run: sudo bash scripts/test-intentoff.sh
 
