@@ -1,0 +1,251 @@
+#!/bin/bash
+# The whole thing on one of GitHub's throwaway Macs: practice, test, install, every door, the ways out, an update.
+# Needs builds made with --ci. Not for your own Mac.
+set -u
+cd "$(dirname "$0")/.."
+VER="$(tr -d ' \n' < VERSION)"
+SETUP="$PWD/build/Intent Mode/files/setup.sh"
+BASE="/Library/Application Support/IntentMode"
+ART="$PWD/ci-artifacts"; mkdir -p "$ART"
+PASS=0; FAIL=0
+yes()  { local n="$1"; shift; if "$@" >/dev/null 2>&1; then echo "  ✓ $n"; PASS=$((PASS+1)); else echo "  ✗ $n"; FAIL=$((FAIL+1)); fi; }
+no()   { local n="$1"; shift; if "$@" >/dev/null 2>&1; then echo "  ✗ $n"; FAIL=$((FAIL+1)); else echo "  ✓ $n"; PASS=$((PASS+1)); fi; }
+send() { intentmode send "$@"; }
+# get <python expression about the status s>
+get()  { intentmode status | python3 -c "import json,sys; s=json.load(sys.stdin)['status']; print($1)"; }
+is()   { [ "$(get "$1")" = "$2" ]; }
+name() { dig @127.0.0.1 +time=4 +tries=1 "$1" A; }
+opens()   { name "$1" | grep -qE 'IN[[:space:]]+A[[:space:]]+[0-9]'; }
+refused() { name "$1" | grep -q 'status: NXDOMAIN'; }
+loads()   { curl -s -o /dev/null -m 10 "$1"; }
+runs()    { pgrep -f "$1" >/dev/null; }
+until_ok() { local n="$1"; shift; for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
+shot() { screencapture -x "$ART/$1.png" 2>/dev/null || true; }
+finish() {
+  sudo sh "$PWD/Resources/intentoff" --now >/dev/null 2>&1
+  cp /Library/Logs/IntentMode/* "$ART"/ 2>/dev/null
+  echo "== daemon.log"; tail -n 70 "$ART/daemon.log" 2>/dev/null
+  echo "== guard.log"; tail -n 20 "$ART/guard.log" 2>/dev/null
+  echo "== remove.log"; tail -n 30 "$ART/remove.log" 2>/dev/null
+}
+trap finish EXIT
+SVC="$(networksetup -listallnetworkservices | tail -n +2 | sed 's/^\*//' | head -1)"
+dns() { networksetup -getdnsservers "$SVC"; }
+DNS_BEFORE="$(dns)"
+normal() {
+  no  "the daemon is gone"           sudo launchctl print system/com.intentmode.daemon
+  no  "the screen is gone"           runs IntentScreen.app/Contents/MacOS/IntentScreen
+  no  "the firewall rules are gone"  bash -c "sudo pfctl -a com.apple/000.intentmode -s rules 2>/dev/null | grep -q block"
+  yes "the name setting is as before" test "$(dns)" = "$DNS_BEFORE"
+  no  "the folder is gone"           test -e "$BASE"
+  no  "Chrome's settings are gone"   test -e "/Library/Managed Preferences/com.google.Chrome.plist"
+  no  "the sudo rule is gone"        sudo test -e /etc/sudoers.d/zz-intentmode-lockdown
+  no  "no job is left"               bash -c "ls /Library/LaunchDaemons /Library/LaunchAgents | grep -q com.intentmode"
+  yes "the internet works"           until_ok 20 loads https://example.com
+}
+
+# GitHub's Macs run at any hour. Around noon every door except Reselling is open.
+OFFSET=$((12 - 10#$(date -u +%H)))
+if [ $OFFSET -ge 0 ]; then ZONE="Etc/GMT-$OFFSET"; else ZONE="Etc/GMT+$((-OFFSET))"; fi
+sudo ln -sf "/var/db/timezone/zoneinfo/$ZONE" /etc/localtime
+echo "It's $(date) on this Mac"
+
+echo "== Practice"
+no  "the installer refuses before the practice" sudo bash "$SETUP" root-test 5
+yes "the practice puts its stand-in there"      sudo bash "$SETUP" root-practice
+yes "…a job that does nothing"                  plutil -lint /Library/LaunchDaemons/com.intentmode.daemon.plist
+no  "the installer still refuses"               sudo bash "$SETUP" root-install
+yes "the line for Recovery Mode"                bash -c "sudo sh /System/Volumes/Data/Users/Shared/intentoff | grep -q ^DONE"
+no  "the installer still refuses"               sudo bash "$SETUP" root-install
+sudo launchctl bootstrap system /Library/LaunchDaemons/com.intentmode.cleanup.plist   # what the restart would do
+yes "the job after the restart tidies up"       until_ok 40 grep -q "recovered booted" /Library/Preferences/com.intentmode.recovery
+sleep 1; normal
+
+echo "== The 20-minute test (here 6 minutes)"
+sudo bash "$SETUP" root-test 6 || { echo "  ✗ it didn't start"; exit 1; }
+yes "the screen runs"                 until_ok 15 runs IntentScreen.app/Contents/MacOS/IntentScreen
+yes "locked"                          is "s['state']" locked
+yes "it says that it's a test"        is "s['testEndsIn'] > 200" True
+no  "no lock-down during the test"    sudo intentmode send lockdown_on --user imtest
+yes "names go through Intent Mode"    until_ok 15 bash -c "networksetup -getdnsservers '$SVC' | grep -q '^127.0.0.1$'"
+yes "https://example.com is closed"   refused example.com
+sleep 3; shot 1-locked
+yes "Stop the test"                   send stop_test
+until_ok 30 bash -c "! test -e '$BASE'"; sleep 2; normal
+
+echo "== Install"
+sudo bash "$SETUP" root-install || { echo "  ✗ it didn't start"; exit 1; }
+yes "it starts with the Mac"          sudo launchctl print system/com.intentmode.daemon
+yes "the screen runs"                 until_ok 15 runs IntentScreen.app/Contents/MacOS/IntentScreen
+no  "installing twice is refused"     sudo bash "$SETUP" root-install
+until_ok 15 bash -c "networksetup -getdnsservers '$SVC' | grep -q '^127.0.0.1$'"
+
+echo "== Locked"
+yes "the doors, without an empty Get a book" is "','.join(d['id'] for d in s['doors'] if d['id'] != 'reselling')" claude,mail,japanese,chess
+for n in example.com reddit.com mail.google.com claude.ai chess.com ebay.de; do yes "$n is closed" refused $n; done
+for n in time.apple.com sync.ankiweb.net gateway.icloud.com; do yes "$n is open" opens $n; done
+no  "a fixed address doesn't work either"     loads https://1.1.1.1
+no  "another name server doesn't either"      dig @8.8.8.8 +time=2 +tries=1 example.com A
+yes "the call ports are open"                 bash -c "sudo pfctl -a com.apple/000.intentmode -s rules | grep -q 3478"
+yes "Chrome follows the settings" swift - <<'S'
+import Foundation
+let id = "com.google.Chrome" as CFString
+CFPreferencesAppSynchronize(id)
+func forced(_ k: String) -> Bool { CFPreferencesAppValueIsForced(k as CFString, id) }
+let list = CFPreferencesCopyAppValue("ExtensionInstallBlocklist" as CFString, id) as? [String]
+exit(forced("DnsOverHttpsMode") && forced("IncognitoModeAvailability") && list == ["*"] ? 0 : 1)
+S
+
+echo "== Doors"
+yes "Mail opens with one tap"          send open --door mail
+yes "…mail.google.com"                 opens mail.google.com
+yes "…docs.google.com loads"           loads https://docs.google.com
+yes "…not claude.ai"                   refused claude.ai
+yes "…the open web stays closed"       refused example.com
+yes "it was recorded"                  bash -c "sudo grep -q '\"door\":\"mail\"' '$BASE/history.jsonl'"
+sleep 2; shot 2-mail
+yes "the refused site is offered"      bash -c "intentmode send mypage | grep -q example.com"
+yes "Claude opens, Mail closes"        send open --door claude
+yes "…claude.ai"                       opens claude.ai
+yes "…pypi.org loads"                  loads https://pypi.org
+yes "…not mail.google.com"             refused mail.google.com
+yes "Done"                             send end
+no  "pypi.org is closed again"         loads https://pypi.org
+yes "Chess opens"                      send open --door chess
+yes "…chess.com"                       opens www.chess.com
+yes "Done"                             send end
+no  "Get a book is refused"            send open --door book
+
+echo "== Something else"
+no  "two words are refused"            send open --door something_else --text "two words"
+yes "three are fine"                   send open --door something_else --text "opening hours museum"
+yes "it waits"                         is "s['waiting']['readyIn'] <= 10 and s['state'] == 'locked'" True
+yes "it opens by itself"               until_ok 15 is "s['state']" open
+yes "example.com loads"                loads https://example.com
+yes "www.wikipedia.org loads"          loads https://www.wikipedia.org
+for n in www.reddit.com www.youtube.com netflix.com chess.com claude.ai ebay.de archive.ph dns.google mask.icloud.com www.pornhub.com mangafire.to; do yes "$n is closed" refused $n; done
+first() { name "$1" | awk '/IN[[:space:]]+A/ {print $5}' | sort | head -1; }
+yes "Google searches safely"           test "$(first www.google.com)" = "$(first forcesafesearch.google.com)"
+sleep 1; shot 3-something-else
+yes "Done"                             send end
+yes "it asks how it went"              is "s['question']['kind']" answer
+yes "an answer"                        send answer --text found
+yes "the week knows it"                bash -c "intentmode send week | grep -q '\"found\" : 1'"
+
+echo "== I need this now, and an exception"
+yes "at once"                          send open --door urgent
+yes "…open"                            is "s['open']['door']" urgent
+yes "…example.com loads"               loads https://example.com
+yes "…claude.ai too"                   opens claude.ai
+yes "…reddit.com stays closed"         refused www.reddit.com
+no  "a short reason is refused"        send open --door exception --place youtube.com --text short
+yes "an exception for YouTube"         send open --door exception --place youtube.com --text "one video about the repair"
+yes "…waits a minute"                  is "50 < s['waiting']['readyIn'] <= 60" True
+yes "it can be taken back"             send cancel
+yes "Done"                             send end
+
+echo "== Programs"
+open -a TextEdit; sleep 3
+yes "TextEdit stays open"              runs TextEdit.app/Contents/MacOS/TextEdit
+open -a "Google Chrome" --args --no-first-run; sleep 5
+no  "Chrome is closed without a door"  runs "Google Chrome.app/Contents/MacOS/Google Chrome"
+open -a "System Settings"; sleep 4
+no  "System Settings is closed"        runs "System Settings.app/Contents/MacOS"
+mkdir -p "$HOME/Applications"; cp -R /System/Applications/Calculator.app "$HOME/Applications/Unknown.app" 2>/dev/null
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.example.unknown" "$HOME/Applications/Unknown.app/Contents/Info.plist"
+# A real program of its own, because a copy of Apple's isn't allowed to start.
+printf 'import AppKit\nNSApplication.shared.setActivationPolicy(.regular)\nNSApplication.shared.run()\n' > /tmp/u.swift
+swiftc -o "$HOME/Applications/Unknown.app/Contents/MacOS/Calculator" /tmp/u.swift && codesign --force --deep --sign - "$HOME/Applications/Unknown.app"
+unknown() { "$HOME/Applications/Unknown.app/Contents/MacOS/Calculator" >/dev/null 2>&1 & sleep 3; }
+unknown
+no  "a program on no list is closed"   runs Unknown.app/Contents/MacOS
+yes "…and offered"                     is "[a['id'] for a in s['closedApps'] if a['canOpen']]" "['com.example.unknown']"
+yes "Open today"                       send mistake --id com.example.unknown
+unknown
+yes "…now it stays"                    runs Unknown.app/Contents/MacOS
+pkill -f Unknown.app
+yes "Maintenance"                      send open --door maintenance
+open -a "System Settings"; sleep 4
+yes "…opens System Settings"           runs "System Settings.app/Contents/MacOS"
+yes "Done"                             send end
+until_ok 10 bash -c "! pgrep -f 'System Settings.app/Contents/MacOS'"
+no  "…and closes them again"           runs "System Settings.app/Contents/MacOS"
+send open --door mail >/dev/null
+open -a "Google Chrome" --args --no-first-run; sleep 5
+yes "Chrome opens with a door"         runs "Google Chrome.app/Contents/MacOS/Google Chrome"
+
+echo "== When something breaks"
+sudo pkill -9 -x intentmoded
+yes "the daemon comes back"            until_ok 20 send status
+yes "…with the same visit"             is "s['open']['door']" mail
+yes "…and its sites"                   until_ok 10 opens mail.google.com
+sudo pfctl -a com.apple/000.intentmode -F all 2>/dev/null
+yes "the firewall rules come back"     until_ok 15 bash -c "sudo pfctl -a com.apple/000.intentmode -s rules 2>/dev/null | grep -q block"
+sudo networksetup -setdnsservers "$SVC" 9.9.9.9
+yes "the name setting comes back"      until_ok 15 bash -c "networksetup -getdnsservers '$SVC' | grep -q '^127.0.0.1$'"
+sudo rm -f "/Library/Managed Preferences/com.google.Chrome.plist"
+yes "Chrome's settings come back"      until_ok 20 test -f "/Library/Managed Preferences/com.google.Chrome.plist"
+LEFT="$(get "s['open']['remaining']")"
+sudo date -u "$(date -u -v+3H +%m%d%H%M%Y)" >/dev/null; sleep 3
+yes "a changed clock changes nothing"  is "0 < $LEFT - s['open']['remaining'] < 60" True
+sudo date -u "$(date -u -v-3H +%m%d%H%M%Y)" >/dev/null
+send end >/dev/null
+
+echo "== Lock-down (for a made-up account, so this Mac keeps sudo)"
+no  "not without the password"         send lockdown_on --user imtest
+yes "on"                               sudo intentmode send lockdown_on --user imtest
+yes "the sudo rule is valid"           bash -c "sudo grep -q '^imtest ' /etc/sudoers.d/zz-intentmode-lockdown && sudo visudo -c"
+yes "a site for everywhere"            send site_add --text neverssl.com --place everywhere
+yes "…isn't open yet"                  refused neverssl.com
+no  "the aimless list can't be added"  send site_add --text reddit.com --place mail
+no  "the category filter neither"      send site_add --text pornhub.com --place everywhere
+sudo rm /etc/sudoers.d/zz-intentmode-lockdown
+yes "the sudo rule comes back"         until_ok 15 sudo test -f /etc/sudoers.d/zz-intentmode-lockdown
+
+echo "== Emergency off"
+no  "not without the password"         send off
+no  "not with a wrong one"             send off --user root
+yes "off, also during lock-down"       sudo intentmode send off
+yes "…everything is normal"            until_ok 20 loads https://example.com
+yes "…the name setting too"            test "$(dns)" = "$DNS_BEFORE"
+no  "…and the firewall"                bash -c "sudo pfctl -a com.apple/000.intentmode -s rules 2>/dev/null | grep -q block"
+sleep 1; shot 4-off
+sudo pkill -9 -x intentmoded; until_ok 20 send status
+yes "it stays off after a restart"     is "s['state']" off
+yes "on again"                         send on
+yes "…locked"                          until_ok 20 refused example.com
+yes "lock-down is still on"            is "s['lockdown']" True
+
+echo "== Update"
+yes "a changed package is refused"     bash -c "cd build && rm -rf t && mkdir t && tar -xzf IntentMode-9.9.9.tar.gz -C t && echo x >> t/IntentMode-9.9.9/VERSION && tar -C t -czf t.tar.gz IntentMode-9.9.9 && ! sudo intentmode send update_file --text \$PWD/t.tar.gz"
+yes "the new version is accepted"      sudo intentmode send update_file --text "$PWD/build/IntentMode-9.9.9.tar.gz"
+yes "Update available"                 is "s['updateVersion']" 9.9.9
+yes "one click, also during lock-down" send update_install
+yes "the new version runs"             until_ok 30 is "s['version']" 9.9.9
+yes "lock-down is still on"            is "s['lockdown']" True
+yes "it's trusted after a few seconds" until_ok 20 bash -c "sudo grep -q 'healthy' '$BASE/guard.log'"
+# A version that doesn't start.
+sudo mkdir -p "$BASE/versions/9.9.10/bin"
+printf '#!/bin/sh\nexit 1\n' | sudo tee "$BASE/versions/9.9.10/bin/intentmoded" >/dev/null; sudo chmod 755 "$BASE/versions/9.9.10/bin/intentmoded"
+echo '{"current":"9.9.10","pending":"9.9.10","previous":"9.9.9","knownGood":["'"$VER"'","9.9.9"]}' | sudo tee "$BASE/update-state.json" >/dev/null
+sudo ln -sfn versions/9.9.10 "$BASE/current"; sudo pkill -9 -x intentmoded
+yes "a broken version goes back by itself" until_ok 40 is "s['version']" 9.9.9
+
+echo "== Removing"
+no  "not without the password"         send uninstall
+yes "during lock-down it waits"        sudo intentmode send uninstall
+yes "…24 hours"                        is "s['uninstallIn'] > 86000" True
+yes "it can be cancelled"              send uninstall_cancel
+yes "Recovery Mode works at once"      bash -c "sudo sh /System/Volumes/Data/Users/Shared/intentoff | grep -q ^DONE"
+sudo launchctl bootstrap system /Library/LaunchDaemons/com.intentmode.cleanup.plist
+until_ok 40 bash -c "! test -e '$BASE'"; sleep 2; normal
+
+echo "== Installing again, and removing it on My page"
+yes "it installs again"                sudo bash "$SETUP" root-install
+yes "nothing is left of before"        is "s['lockdown']" False
+yes "remove, without lock-down"        sudo intentmode send uninstall
+until_ok 40 bash -c "! test -e '$BASE'"; sleep 2; normal
+
+echo
+echo "RESULT: $PASS passed, $FAIL failed"
+[ "$FAIL" = 0 ]

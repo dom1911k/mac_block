@@ -1,53 +1,50 @@
-name: macOS build
-# Compiles everything on a real Mac, runs the unit tests, builds a signed package and
-# checks the pf rules with pfctl (parse only — nothing is installed on the runner).
+name: Tests
+# Everything that can be tested without the owner's Mac. The release has its own workflow.
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: read
 
 jobs:
-  build:
+  rules:
+    # The shared rules and the Mac's own decisions.
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain
-        run: |
-          sw_vers
-          swift --version
-      - name: Compile
-        run: swift build -c release 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
-      - name: Unit tests
-        run: swift test
-      - name: Package (scripts/build.sh)
-        run: bash scripts/build.sh "ci"
-      - name: Self-test as root (validates pf rules with pfctl -n)
-        run: |
-          PKG="build/IntentMode-$(cat VERSION)"
-          sudo "$PKG/bin/intentmoded" --self-test --config "$PKG/Resources/config.default.json"
-          "$PKG/bin/intentmode" verify "$PKG" --pubkey "$PKG/Resources/update_pubkey.b64"
-          "$PKG/bin/intentmode" inspect-app "/Applications/Google Chrome.app" || true
-      - name: Upload log on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: build.log
+      - run: swift test
+      - run: sudo bash scripts/test-intentoff.sh
+
+  package:
+    # A build like the released one.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/build.sh "test"
+      - name: The firewall accepts the rules
+        run: sudo "build/IntentMode-$(cat VERSION)/bin/intentmoded" --self-test
+      - name: Nothing from the tests is in it
+        run: bash scripts/check-release.sh
 
   functional:
-    # Installs the test mode on the throwaway runner and checks real blocking end to end.
-    needs: build
+    # Installs it on a throwaway Mac and tries every door and every way out.
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Build package
-        run: bash scripts/build.sh "ci"
-      - name: Functional test (install, block/allow checks, uninstall)
-        run: bash scripts/ci-functional-test.sh
-      - name: Upload screenshots and logs
+      - name: Build two versions
+        run: |
+          export INTENTMODE_SIGNING_PASSWORD="$(openssl rand -hex 32)"
+          V="$(cat VERSION)"
+          echo 9.9.9 > VERSION && bash scripts/build.sh --ci "a newer version"
+          echo "$V" > VERSION && bash scripts/build.sh --ci "test"
+      - name: Pictures of every screen
+        run: '"build/IntentMode-$(cat VERSION)/IntentScreen.app/Contents/MacOS/IntentScreen" --pictures ci-artifacts/pictures'
+      - run: bash scripts/functional-test.sh
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: functional-artifacts
+          name: pictures-and-logs
           path: ci-artifacts

@@ -67,7 +67,7 @@ func rollback(_ state: UpdateState, failed: String) {
     var st = state
     let candidates = ([st.previous].compactMap { $0 } + st.knownGood.reversed())
         .filter { $0 != failed && fm.fileExists(atPath: Paths.versions + "/" + $0 + "/bin/intentmoded")
-                  && LockdownSupport.allowsRollback(to: $0) }
+                  && BuildInfo.canGoBack(to: $0) }
     guard let target = candidates.first else {
         glog("ROLLBACK IMPOSSIBLE: no other version installed. Keeping \(failed).")
         st.pending = nil

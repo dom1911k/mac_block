@@ -16,6 +16,13 @@ public struct Access: Equatable {
 
     public init(mode: Mode, rules: Rules, today: Set<String> = []) { self.mode = mode; self.rules = rules; self.today = today }
 
+    /// Whether something that was open before is closed now. Only then connections have to be cut.
+    public func closes(_ before: Access) -> Bool {
+        if mode != before.mode { return before.mode != .locked }
+        func lost(_ list: RuleName, from a: Access, in b: Access) -> Bool { !Set(a.rules.list(list)).isSubset(of: b.rules.list(list)) }
+        return lost(.closed, from: self, in: before) || lost(.door_places, from: before, in: self) || lost(.tools, from: before, in: self)
+    }
+
     public enum Site: Equatable {
         case allowed
         /// Caught by the category filter. Never shown anywhere.

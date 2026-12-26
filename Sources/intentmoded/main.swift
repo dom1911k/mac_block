@@ -2,17 +2,16 @@ import Foundation
 import Darwin
 import IntentCore
 
-// intentmoded — the Intent Mode enforcement daemon (runs as root, started by intentguard via launchd).
+// intentmoded — the Mac's guard (runs as root, started by intentguard via launchd).
 //
 //   intentmoded                 run the daemon
-//   intentmoded --self-test     check this build against a config (used before installing updates)
-//       [--config <path>]
+//   intentmoded --self-test     check this build (also before an update takes over)
 
 let args = CommandLine.arguments
 setvbuf(stdout, nil, _IOLBF, 0)
 
 if args.contains("--self-test") {
-    exit(SelfTest.main(args))
+    exit(SelfTest.main())
 }
 if args.contains("--version") {
     print(BuildInfo.version)

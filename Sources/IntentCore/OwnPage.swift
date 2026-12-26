@@ -42,7 +42,8 @@ public struct OwnPage: Codable, Equatable {
     public var document: String?
     public var sites: [Target: [String]] = [:]
     public var apps: [App] = []
-    public var extensions: [String] = []
+    /// Chrome extensions, one at a time. The name is only for reading.
+    public var extensions: [App] = []
 
     public init() {}
     public init(from decoder: Decoder) throws {
@@ -50,7 +51,7 @@ public struct OwnPage: Codable, Equatable {
         document = try? c.decodeIfPresent(String.self, forKey: .document)
         sites = (try? c.decodeIfPresent([Target: [String]].self, forKey: .sites)) ?? [:]
         apps = (try? c.decodeIfPresent([App].self, forKey: .apps)) ?? []
-        extensions = (try? c.decodeIfPresent([String].self, forKey: .extensions)) ?? []
+        extensions = (try? c.decodeIfPresent([App].self, forKey: .extensions)) ?? []
     }
 
     // MARK: reading what was typed or pasted
@@ -83,10 +84,13 @@ public struct OwnPage: Codable, Equatable {
         "googleusercontent.com", "googleapis.com", "gstatic.com", "akamaized.net", "fastly.net", "b-cdn.net",
     ]
 
-    /// The ID in a link from the Chrome Web Store, or the bare ID.
-    public static func extensionID(from text: String) -> String? {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.split(whereSeparator: { "/?#".contains($0) }).map(String.init)
-            .last { $0.utf8.count == 32 && $0.utf8.allSatisfy { (0x61...0x70).contains($0) } }
+    /// A link from the Chrome Web Store, or the bare ID.
+    public static func chromeExtension(from text: String) -> App? {
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: { "/?#".contains($0) }).map(String.init)
+        guard let i = parts.lastIndex(where: { $0.utf8.count == 32 && $0.utf8.allSatisfy { (0x61...0x70).contains($0) } }) else { return nil }
+        // …/detail/some-extension/<id>
+        let slug = i > 0 && parts[i - 1] != "detail" ? parts[i - 1].removingPercentEncoding ?? "" : ""
+        let name = slug.replacingOccurrences(of: "-", with: " ")
+        return App(id: parts[i], name: name.isEmpty ? parts[i] : name.prefix(1).uppercased() + String(name.dropFirst().prefix(60)))
     }
 }

@@ -71,10 +71,10 @@ enum Sock {
 
 // MARK: - Upstream forwarding
 
-/// Sends queries to the filtering upstream servers (Cloudflare 1.1.1.3 / 1.0.0.3 by default).
+/// Sends queries to the filtering upstream servers.
 enum Upstream {
-    static func query(_ q: [UInt8], servers: [String], timeout: Double = 2.5) -> [UInt8]? {
-        for s in servers {
+    static func query(_ q: [UInt8], timeout: Double = 2.5) -> [UInt8]? {
+        for s in PFRules.upstream {
             if let r = udp(q, server: s, timeout: timeout) {
                 if DNSMessage.isTruncated(r), let t = tcp(q, server: s, timeout: timeout) { return t }
                 return r
@@ -119,34 +119,20 @@ enum Upstream {
 
 // MARK: - Local resolver
 
-/// The allowlist DNS resolver on 127.0.0.1:53 and [::1]:53 (UDP and TCP).
-///
-/// For each query: adult blocklist → NXDOMAIN; not on the current allowlist → NXDOMAIN;
-/// otherwise forward upstream, put every A/AAAA answer into pf's allow table, then reply.
+/// Answers every name lookup of the Mac on 127.0.0.1:53 and [::1]:53. A name that isn't open now "doesn't exist".
+/// For an open one the answer goes into the firewall's table first and then to the program that asked.
 final class DNSServer {
-    private let box: PolicyBox
+    private let box: AccessBox
     private let pf: PFManager
-    private let upstreamLock = NSLock()
-    private var upstreamServers: [String]
     private var sources: [DispatchSourceRead] = []
     private let ioQueue = DispatchQueue(label: "intentmode.dns.io")
     private let work = DispatchQueue(label: "intentmode.dns.work", attributes: .concurrent)
     private let limiter = DispatchSemaphore(value: 48)
 
-    init(box: PolicyBox, pf: PFManager, upstream: [String]) {
-        self.box = box
-        self.pf = pf
-        self.upstreamServers = upstream
-    }
+    /// A name on no list was refused. It goes on the list "refused just now", never into a file.
+    var onUnknown: ((String) -> Void)?
 
-    func setUpstream(_ s: [String]) {
-        upstreamLock.lock(); upstreamServers = s; upstreamLock.unlock()
-    }
-
-    private var upstream: [String] {
-        upstreamLock.lock(); defer { upstreamLock.unlock() }
-        return upstreamServers
-    }
+    init(box: AccessBox, pf: PFManager) { self.box = box; self.pf = pf }
 
     func start() throws {
         for (ip, v6) in [("127.0.0.1", false), ("::1", true)] {
@@ -234,34 +220,42 @@ final class DNSServer {
     /// Decides and answers one query. Returns nil to drop garbage.
     func handle(_ query: [UInt8]) -> [UInt8]? {
         guard let q = DNSMessage.parseQuestion(query) else { return nil }
-        let policy = box.current
-        guard policy.permits(q.name) else {
+        let now = box.current
+        let answer = now.access.site(q.name, filter: now.filter.matches)
+        guard answer == .allowed else {
+            if answer == .unknown { onUnknown?(q.name) }
             return DNSMessage.makeResponse(query: query, question: q, rcode: DNSMessage.rcodeNXDomain)
         }
-        if policy.kind == .learn { box.recordLearned(q.name) }
-        // HTTPS/SVCB records can carry IP hints that would bypass our table; answer "no data" so
-        // clients fall back to plain A/AAAA lookups.
+        // These records can carry addresses that would go around the table. Without them programs ask for A and AAAA.
         if q.qtype == DNSMessage.typeHTTPS || q.qtype == DNSMessage.typeSVCB {
             return DNSMessage.makeResponse(query: query, question: q, rcode: DNSMessage.rcodeNoError)
         }
-        // SafeSearch: answer with the addresses of the engine's "safe" hostname.
-        if policy.safeSearch, let safe = SafeSearch.target(for: q.name) {
+        func open(_ reply: [UInt8]) {
+            // The upstream filter answers 0.0.0.0 for what it blocks.
+            let addresses = DNSMessage.addresses(in: reply).filter { $0.ip != "0.0.0.0" && $0.ip != "::" }
+            if !addresses.isEmpty && now.access.mode != .off { pf.allow(addresses, generation: now.generation) }
+        }
+        // Search engines answer from the addresses of their "safe" name.
+        if let safe = SafeSearch.target(for: q.name) {
             guard q.qtype == DNSMessage.typeA || q.qtype == DNSMessage.typeAAAA else {
                 return DNSMessage.makeResponse(query: query, question: q, rcode: DNSMessage.rcodeNoError)
             }
             let sub = DNSMessage.makeQuery(id: UInt16.random(in: 1...0xFFFE), name: safe, qtype: q.qtype)
-            guard let r = Upstream.query(sub, servers: upstream) else {
-                return DNSMessage.makeResponse(query: query, question: q, rcode: DNSMessage.rcodeServFail)
-            }
-            let addrs = DNSMessage.addresses(in: r)
-            if !addrs.isEmpty { pf.allow(addrs, generation: policy.generation) }
+            guard let r = Upstream.query(sub) else { return DNSMessage.makeResponse(query: query, question: q, rcode: DNSMessage.rcodeServFail) }
+            open(r)
             return DNSMessage.makeAnswer(query: query, question: q, records: DNSMessage.addressRecords(in: r))
         }
-        guard let reply = Upstream.query(query, servers: upstream) else {
+        guard let reply = Upstream.query(query) else {
             return DNSMessage.makeResponse(query: query, question: q, rcode: DNSMessage.rcodeServFail)
         }
-        let addrs = DNSMessage.addresses(in: reply)
-        if !addrs.isEmpty { pf.allow(addrs, generation: policy.generation) }
+        open(reply)
         return reply
+    }
+
+    /// Whether the upstream filter blocks a site. Asked when one is added on "My page".
+    static func blockedUpstream(_ site: String) -> Bool {
+        let q = DNSMessage.makeQuery(id: UInt16.random(in: 1...0xFFFE), name: site, qtype: DNSMessage.typeA)
+        guard let r = Upstream.udp(q, server: PFRules.upstream[0], timeout: 2) else { return false }
+        return DNSMessage.addresses(in: r).contains { $0.ip == "0.0.0.0" }
     }
 }

@@ -286,7 +286,7 @@ public enum SiteLists {
             case .claude, .mail, .japanese, .book: places += sites.map { "\(target.rawValue):\($0)" }
             }
         }
-        tools += own.apps.map(\.id) + own.extensions.map { "extension:\($0)" }
+        tools += own.apps.map(\.id) + own.extensions.map { "extension:\($0.id)" }
         r[.closed] = .texts(Array(Set(closed)).sorted())
         r[.door_places] = .texts(Array(Set(places)).sorted())
         r[.tools] = .texts(Array(Set(tools)).sorted())

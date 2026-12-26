@@ -1,6 +1,7 @@
 import Foundation
 import Darwin
 import IOKit
+import IOKit.pwr_mgt
 import IntentCore
 
 /// Seconds since the last keyboard/mouse/trackpad input (system-wide), from IOHIDSystem.
@@ -16,6 +17,21 @@ func systemIdleSeconds() -> Double? {
         return Double(ns) / 1_000_000_000
     }
     return nil
+}
+
+/// A video or a call: something on screen keeps the display awake. Which program doesn't matter and isn't recorded.
+func displayIsKeptAwake() -> Bool {
+    var status: Unmanaged<CFDictionary>?
+    guard IOPMCopyAssertionsStatus(&status) == kIOReturnSuccess, let d = status?.takeRetainedValue() as? [String: Any] else { return false }
+    return (d[kIOPMAssertPreventUserIdleDisplaySleep as String] as? Int ?? 0) > 0
+}
+
+/// Read from the system every time, because a long-running program would keep the old time zone after a flight.
+func systemTimeZone() -> TimeZone {
+    var buf = [CChar](repeating: 0, count: 1024)
+    let n = readlink("/etc/localtime", &buf, buf.count - 1)
+    if n > 0, let r = String(cString: buf).components(separatedBy: "/zoneinfo/").last, let tz = TimeZone(identifier: r) { return tz }
+    return .current
 }
 
 // MARK: - Logging
@@ -98,7 +114,7 @@ func run(_ path: String, _ args: [String], input: String? = nil, timeout: TimeIn
                        err: String(decoding: errData, as: UTF8.self))
 }
 
-/// Starts a program in its own session so it survives the daemon being stopped (used by emergency-off).
+/// Starts a program in its own session so it survives the daemon being stopped (used for removing).
 func spawnDetached(_ path: String, _ args: [String]) -> Bool {
     var attr: posix_spawnattr_t?
     posix_spawnattr_init(&attr)
@@ -111,7 +127,7 @@ func spawnDetached(_ path: String, _ args: [String]) -> Bool {
     return r == 0
 }
 
-/// Clears macOS's DNS cache so old answers (or old NXDOMAINs) don't linger after a policy change.
+/// Clears macOS's DNS cache so old answers don't linger.
 func flushDNSCache() {
     run("/usr/bin/dscacheutil", ["-flushcache"])
     run("/usr/bin/killall", ["-HUP", "mDNSResponder"])
@@ -136,89 +152,59 @@ func ensureScreenAgent(uid: uid_t) {
     run("/bin/launchctl", ["kickstart", "\(domain)/\(Paths.agentLabel)"])
 }
 
-// MARK: - Persistent state
+// MARK: - Files only root can read
 
-struct SessionRecord: Codable {
-    var modeId: String
-    var intent: String
-    var startedAt: Date
-    var endsAt: Date
-    var extended: Bool
-    var extensionReason: String?
-}
-
-/// Survives daemon restarts and updates: today's usage and the running session.
-struct PersistentState: Codable {
-    var dailyCounts: [String: [String: Int]] = [:]
-    var session: SessionRecord?
-    var notes: [NoteItem]?
-    /// When a session of each mode last ended (for cooldown_minutes).
-    var lastEnded: [String: Date]?
-
-    static func load() -> PersistentState {
-        guard let d = try? Data(contentsOf: URL(fileURLWithPath: Paths.state)),
-              let s = try? JSONDecoder().decode(PersistentState.self, from: d) else { return PersistentState() }
-        return s
-    }
-
-    func save() {
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do { try FileUtil.writeAtomically(try enc.encode(self), to: Paths.state, mode: 0o600) } catch {
-            Log.error("could not save state: \(error)")
+/// Everything the guard remembers. The file before the last one is kept, in case the newest can't be read.
+enum StateFile {
+    static func load() -> GateState? {
+        let fm = FileManager.default
+        for path in [Paths.guardFile, Paths.guardLastGood] where fm.fileExists(atPath: path) {
+            do { return try JSONDecoder().decode(GateState.self, from: Data(contentsOf: URL(fileURLWithPath: path))) } catch {
+                Log.error("can't read \((path as NSString).lastPathComponent): \(error)")
+                try? fm.removeItem(atPath: path + ".damaged")
+                try? fm.moveItem(atPath: path, toPath: path + ".damaged")
+            }
         }
+        return nil
     }
-
-    static func dayKey(_ d: Date = Date()) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: d)
-    }
-
-    func used(_ mode: String, on day: String = PersistentState.dayKey()) -> Int { dailyCounts[day]?[mode] ?? 0 }
-
-    /// Monday 00:00 local time of the current week.
-    static func weekStart(_ now: Date = Date()) -> Date {
-        var cal = Calendar(identifier: .iso8601)   // weeks start on Monday
-        cal.timeZone = .current
-        return cal.dateInterval(of: .weekOfYear, for: now)?.start ?? cal.startOfDay(for: now)
-    }
-
-    /// Sessions of a mode since Monday 00:00.
-    func usedThisWeek(_ mode: String, now: Date = Date()) -> Int {
-        let start = PersistentState.weekStart(now)
-        var total = 0
-        var day = start
-        while day <= now {
-            total += used(mode, on: PersistentState.dayKey(day))
-            day = day.addingTimeInterval(86400)
-        }
-        return total
-    }
-
-    mutating func increment(_ mode: String) {
-        let day = PersistentState.dayKey()
-        dailyCounts[day, default: [:]][mode, default: 0] += 1
-        let cutoff = PersistentState.dayKey(Date().addingTimeInterval(-21 * 86400))
-        dailyCounts = dailyCounts.filter { $0.key >= cutoff }
+    static func save(_ s: GateState) {
+        do {
+            let data = try JSONEncoder().encode(s)
+            rename(Paths.guardFile, Paths.guardLastGood)
+            try FileUtil.writeAtomically(data, to: Paths.guardFile, mode: 0o600)
+        } catch { Log.error("could not save: \(error)") }
     }
 }
 
-/// Append-only JSON-lines record of sessions. Phase 3 imports it into SQLite.
-enum SessionLog {
-    static func write(_ event: [String: Any]) {
-        var e = event
-        e["at"] = ISO8601DateFormatter().string(from: Date())
-        guard let data = try? JSONSerialization.data(withJSONObject: e, options: [.sortedKeys]) else { return }
-        let path = Paths.sessionLog
-        if !FileManager.default.fileExists(atPath: path) {
-            FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600])
-        }
-        if let h = FileHandle(forWritingAtPath: path) {
-            h.seekToEndOfFile()
-            h.write(data + Data("\n".utf8))
-            try? h.close()
-        }
+/// One line per event, only ever added to.
+enum HistoryFile {
+    static func add(_ events: [Event]) {
+        let lines = events.compactMap { try? JSONEncoder().encode($0) }.map { $0 + Data("\n".utf8) }.reduce(Data(), +)
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: Paths.history) { fm.createFile(atPath: Paths.history, contents: nil, attributes: [.posixPermissions: 0o600]) }
+        guard let h = FileHandle(forWritingAtPath: Paths.history) else { return }
+        h.seekToEndOfFile()
+        h.write(lines)
+        try? h.close()
     }
+    static func text() -> String { (try? String(contentsOfFile: Paths.history, encoding: .utf8)) ?? "" }
+}
+
+/// While lock-down is on, `sudo` does nothing for this account.
+enum SudoRule {
+    static var exists: Bool { FileManager.default.fileExists(atPath: Paths.sudoRule) }
+    static func install(for user: String) -> Bool {
+        guard user.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil else { return false }
+        let tmp = Paths.base + "/sudo-rule.tmp"
+        let rule = "# Intent Mode lock-down. Removed when lock-down ends.\n\(user) ALL=(ALL) !ALL\n"
+        guard (try? FileUtil.writeAtomically(Data(rule.utf8), to: tmp, mode: 0o440)) != nil,
+              run("/usr/sbin/visudo", ["-cf", tmp]).ok else {
+            Log.error("the sudo rule was refused by visudo")
+            try? FileManager.default.removeItem(atPath: tmp)
+            return false
+        }
+        run("/usr/sbin/chown", ["root:wheel", tmp])
+        return rename(tmp, Paths.sudoRule) == 0
+    }
+    static func remove() { try? FileManager.default.removeItem(atPath: Paths.sudoRule) }
 }

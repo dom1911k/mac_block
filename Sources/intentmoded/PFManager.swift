@@ -13,8 +13,8 @@ final class PFManager {
     private let anchor = Paths.pfAnchor
     private let table = Paths.pfTable
 
-    private var config: IntentConfig
-    private var restrictToRoot: Bool
+    private var restrictToRoot = true
+    private var active = false
     private var upstreamVerified = false
     private var lastVerifyAttempt = Date.distantPast
     private var entries: [String: Date] = [:]
@@ -22,33 +22,25 @@ final class PFManager {
     /// Called (on the pf queue) after the anchor had to be reloaded, which empties the table.
     var onTableLost: (() -> Void)?
 
-    init(config: IntentConfig) {
-        self.config = config
-        self.restrictToRoot = config.pfRestrictUpstreamToRoot
-    }
-
     // MARK: setup
 
     func setup() {
         q.sync {
+            active = true
             enablePF()
             ensureMainRuleset()
             loadAnchor()
         }
     }
 
-    func updateConfig(_ c: IntentConfig) {
+    /// Emergency off: our rules go, everything else about the firewall stays.
+    func remove() {
         q.sync {
-            let changed = c.upstreamDns != config.upstreamDns || c.dohBlockIps != config.dohBlockIps
-                || c.pfRestrictUpstreamToRoot != config.pfRestrictUpstreamToRoot
-                || c.pfAllowInboundSsh != config.pfAllowInboundSsh
-            config = c
-            if changed {
-                restrictToRoot = c.pfRestrictUpstreamToRoot
-                upstreamVerified = false
-                loadAnchor()
-                onTableLost?()
-            }
+            active = false
+            entries.removeAll()
+            run(pfctl, ["-a", anchor, "-F", "all"])
+            if let t = try? String(contentsOfFile: Paths.pfToken, encoding: .utf8) { run(pfctl, ["-X", t]) }
+            try? FileManager.default.removeItem(atPath: Paths.pfToken)
         }
     }
 
@@ -81,12 +73,12 @@ final class PFManager {
     }
 
     private func loadAnchor() {
-        let text = PFRules.anchor(config: config, restrictUpstreamToRoot: restrictToRoot)
+        let text = PFRules.anchor(restrictUpstreamToRoot: restrictToRoot)
         var r = run(pfctl, ["-a", anchor, "-f", "-"], input: text)
         if !r.ok && restrictToRoot {
             Log.warn("pf rejected the 'user root' rule (\(r.err.trimmingCharacters(in: .whitespacesAndNewlines))); loading without it")
             restrictToRoot = false
-            r = run(pfctl, ["-a", anchor, "-f", "-"], input: PFRules.anchor(config: config, restrictUpstreamToRoot: false))
+            r = run(pfctl, ["-a", anchor, "-f", "-"], input: PFRules.anchor(restrictUpstreamToRoot: false))
         }
         if r.ok {
             Log.info("pf anchor \(anchor) loaded (upstream DNS restricted to root: \(restrictToRoot))")
@@ -101,7 +93,7 @@ final class PFManager {
     /// Adds resolver answers to the allow table. Answers from an older policy generation are ignored.
     func allow(_ addrs: [DNSMessage.Address], generation g: Int) {
         q.sync {
-            guard g == generation else { return }
+            guard active, g == generation else { return }
             let now = Date()
             var fresh: [String] = []
             for a in addrs {
@@ -123,7 +115,7 @@ final class PFManager {
         }
     }
 
-    /// Empties the table and kills all existing connections. Called on every session start/end.
+    /// Empties the table and cuts all connections. Called whenever something closes.
     func reset(generation g: Int) {
         q.sync {
             generation = g
@@ -153,6 +145,7 @@ final class PFManager {
 
     func watchdog() {
         q.async {
+            guard self.active else { return }
             if !run(self.pfctl, ["-s", "info"]).out.contains("Status: Enabled") {
                 Log.warn("pf was disabled by something; re-enabling")
                 self.enablePF()
@@ -175,7 +168,7 @@ final class PFManager {
         // No default route = offline; nothing to learn from a failed probe.
         guard run("/sbin/route", ["-n", "get", "default"]).ok else { return }
         let probe = DNSMessage.makeQuery(id: UInt16.random(in: 1...0xFFFE), name: "apple.com", qtype: DNSMessage.typeA)
-        let ok = { Upstream.query(probe, servers: self.config.upstreamDns, timeout: 2) != nil }
+        let ok = { Upstream.query(probe, timeout: 2) != nil }
         if ok() { upstreamVerified = true; return }
         guard restrictToRoot else { return } // probably offline; try again later
         restrictToRoot = false
@@ -185,7 +178,7 @@ final class PFManager {
             upstreamVerified = true
             onTableLost?()
         } else {
-            restrictToRoot = config.pfRestrictUpstreamToRoot
+            restrictToRoot = true
             loadAnchor()
             onTableLost?()
         }

@@ -1,72 +1,46 @@
 #!/bin/bash
-# Builds a signed Intent Mode package with the Xcode Command Line Tools.
+# Builds Intent Mode. GitHub does this, see .github/workflows.
 #
-#   scripts/build.sh ["changelog text"]
+#   scripts/build.sh "what's new"         a build like the released one
+#   scripts/build.sh --ci "what's new"    for GitHub's tests: keeps GitHub's own connection and can draw pictures
 #
-# Output: build/IntentMode-<version>/ and build/IntentMode-<version>.tar.gz
-# Nothing is installed; this only builds. Bump the VERSION file before building an update.
+# Signs with INTENTMODE_SIGNING_PASSWORD, or with a random password when there is none.
+# Makes in build/:  IntentMode-<version>/          the program
+#                   IntentMode-<version>.tar.gz    for updates
+#                   Intent-Mode-<version>.zip      for the first install
 set -euo pipefail
-
 cd "$(dirname "$0")/.."
-ROOT="$(pwd)"
+FLAGS=()
+if [ "${1:-}" = "--ci" ]; then FLAGS=(-Xswiftc -DINTENTMODE_CI); shift; fi
 VER="$(tr -d ' \n' < VERSION)"
-CHANGELOG="${1:-}"
-KEY_DIR="$HOME/.intentmode"
-KEY="$KEY_DIR/signing_key"
+export INTENTMODE_SIGNING_PASSWORD="${INTENTMODE_SIGNING_PASSWORD:-$(openssl rand -hex 32)}"
+export COPYFILE_DISABLE=1   # no hidden "._" files in the archives
 
-if ! xcrun --find swift >/dev/null 2>&1; then
-  echo "Swift not found. Install the Command Line Tools first:  xcode-select --install"
-  exit 1
-fi
-
-echo "==> Building Intent Mode $VER"
-# Stamp the version into the code.
 sed -i '' -E "s/(static let version = )\"[^\"]*\"/\1\"$VER\"/" Sources/IntentCore/BuildInfo.swift
+swift build -c release ${FLAGS[@]+"${FLAGS[@]}"}
+BIN="$(swift build -c release ${FLAGS[@]+"${FLAGS[@]}"} --show-bin-path)"
 
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)"
-
-OUT="$ROOT/build/IntentMode-$VER"
-rm -rf "$OUT" "$ROOT/build/IntentMode-$VER.tar.gz"
-mkdir -p "$OUT/bin" "$OUT/Resources"
-
+OUT="build/IntentMode-$VER"
+rm -rf "$OUT" "$OUT.tar.gz" "build/Intent-Mode-$VER.zip" "build/Intent Mode"
+APP="$OUT/IntentScreen.app/Contents"
+mkdir -p "$OUT/bin" "$OUT/Resources" "$APP/MacOS"
 cp "$BIN/intentmoded" "$BIN/intentmode" "$BIN/intentguard" "$OUT/bin/"
-
-APP="$OUT/IntentScreen.app"
-mkdir -p "$APP/Contents/MacOS"
-cp "$BIN/IntentScreen" "$APP/Contents/MacOS/IntentScreen"
-sed "s/__VERSION__/$VER/g" Resources/IntentScreen-Info.plist > "$APP/Contents/Info.plist"
-
-cp Resources/config.default.json Resources/emergency-off.sh Resources/uninstall.sh "$OUT/Resources/"
-cp -R Resources/launchd Resources/chrome "$OUT/Resources/"
-mkdir -p "$OUT/Resources/blocklists"
-cp -R Resources/blocklists/. "$OUT/Resources/blocklists/" 2>/dev/null || true
-cp scripts/install.sh "$OUT/install.sh"
-chmod +x "$OUT/install.sh" "$OUT/Resources/emergency-off.sh" "$OUT/Resources/uninstall.sh"
+cp "$BIN/IntentScreen" "$APP/MacOS/"
+sed "s/__VERSION__/$VER/g" Resources/IntentScreen-Info.plist > "$APP/Info.plist"
+cp -R Resources/intentoff Resources/launchd Resources/blocklists "$OUT/Resources/"
 echo "$VER" > "$OUT/VERSION"
-printf '%s\n' "$CHANGELOG" > "$OUT/CHANGELOG.txt"
+# Apple's chips run only signed programs. This signature says nothing about who made it.
+codesign --force --sign - "$OUT/bin/"* "$OUT/IntentScreen.app"
+"$OUT/bin/intentmoded" --self-test
 
-echo "==> Ad-hoc code signing (required on Apple Silicon)"
-codesign --force --sign - "$OUT/bin/intentmoded" "$OUT/bin/intentmode" "$OUT/bin/intentguard"
-codesign --force --sign - "$APP"
+"$OUT/bin/intentmode" public-key > "$OUT/Resources/update_pubkey.b64"
+"$OUT/bin/intentmode" sign "$OUT" --version "$VER" --changelog "${1:-}"
+"$OUT/bin/intentmode" verify "$OUT" --key "$OUT/Resources/update_pubkey.b64"
 
-echo "==> Update-signing key"
-if [ ! -f "$KEY" ]; then
-  "$OUT/bin/intentmode" keygen
-fi
-cp "$KEY.pub" "$OUT/Resources/update_pubkey.b64"
-
-echo "==> Self-test"
-"$OUT/bin/intentmoded" --self-test --config "$OUT/Resources/config.default.json"
-
-echo "==> Signing package"
-"$OUT/bin/intentmode" sign "$OUT" --key "$KEY" --version "$VER" --changelog "$CHANGELOG"
-
-tar -C "$ROOT/build" -czf "$ROOT/build/IntentMode-$VER.tar.gz" "IntentMode-$VER"
-
-echo
-echo "Built: $OUT"
-echo "       $ROOT/build/IntentMode-$VER.tar.gz"
-echo
-echo "First install:      sudo \"$OUT/install.sh\""
-echo "Update an install:  intentmode update propose \"$ROOT/build/IntentMode-$VER.tar.gz\""
+tar -C build -czf "$OUT.tar.gz" "IntentMode-$VER"
+mkdir -p "build/Intent Mode/files"
+cp Download/* "build/Intent Mode/"
+cp scripts/setup.sh "build/Intent Mode/files/"
+cp -R "$OUT" "build/Intent Mode/files/package"
+(cd build && zip -qry "Intent-Mode-$VER.zip" "Intent Mode")
+echo "Built $VER"

@@ -436,9 +436,10 @@ final class GateTests: XCTestCase {
             XCTAssertNil(OwnPage.site(from: text), text)
         }
         let id = "abcdefghijklmnopabcdefghijklmnop"
-        XCTAssertEqual(OwnPage.extensionID(from: "https://chromewebstore.google.com/detail/some-name/\(id)?hl=en"), id)
-        XCTAssertEqual(OwnPage.extensionID(from: id), id)
-        XCTAssertNil(OwnPage.extensionID(from: "https://chromewebstore.google.com/detail/some-name"))
+        XCTAssertEqual(OwnPage.chromeExtension(from: "https://chromewebstore.google.com/detail/some-name/\(id)?hl=en"), .init(id: id, name: "Some name"))
+        XCTAssertEqual(OwnPage.chromeExtension(from: "https://chromewebstore.google.com/detail/\(id)"), .init(id: id, name: id))
+        XCTAssertEqual(OwnPage.chromeExtension(from: id), .init(id: id, name: id))
+        XCTAssertNil(OwnPage.chromeExtension(from: "https://chromewebstore.google.com/detail/some-name"))
     }
 
     func testTheDocumentAndExtensions() {

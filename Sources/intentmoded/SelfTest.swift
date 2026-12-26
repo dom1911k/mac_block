@@ -2,35 +2,32 @@ import Foundation
 import Darwin
 import IntentCore
 
-/// `intentmoded --self-test [--config path]`: a quick check that this build works with a config.
-/// Run by build.sh, by install.sh, and by the updater before a new version is activated.
+/// `intentmoded --self-test`: a quick check that this build works on this Mac. Run when building, when installing,
+/// and before an update takes over.
 enum SelfTest {
-    static func main(_ args: [String]) -> Int32 {
-        var path = Paths.config
-        if let i = args.firstIndex(of: "--config"), i + 1 < args.count { path = args[i + 1] }
-        print("intentmoded \(BuildInfo.version) self-test (config: \(path))")
+    static func main() -> Int32 {
+        print("intentmoded \(BuildInfo.version) self-test")
         func fail(_ m: String) -> Int32 { print("SELF-TEST FAILED: \(m)"); return 1 }
 
-        let config: IntentConfig
-        do { config = try IntentConfig.load(path: path) } catch { return fail("\(error)") }
-        print("  config OK: \(config.modes.count) modes (\(config.modes.map { $0.id }.joined(separator: ", ")))")
-
         let q = DNSMessage.makeQuery(id: 0x1234, name: "api.claude.ai", qtype: DNSMessage.typeA)
-        guard let parsed = DNSMessage.parseQuestion(q), parsed.name == "api.claude.ai" else { return fail("DNS parser") }
+        guard let parsed = DNSMessage.parseQuestion(q), parsed.name == "api.claude.ai" else { return fail("reading a name lookup") }
         let nx = DNSMessage.makeResponse(query: q, question: parsed, rcode: DNSMessage.rcodeNXDomain)
-        guard DNSMessage.rcode(nx) == 3 else { return fail("DNS response builder") }
-        guard DomainMatcher(entries: ["claude.ai"]).matches("api.claude.ai"),
-              !DomainMatcher(entries: ["=docs.google.com"]).matches("www.google.com") else { return fail("domain matcher") }
-        print("  DNS + matcher OK")
+        guard DNSMessage.rcode(nx) == 3 else { return fail("answering a name lookup") }
 
-        let anchor = PFRules.anchor(config: config, restrictUpstreamToRoot: config.pfRestrictUpstreamToRoot)
+        // A new guard: closed, one tap opens a door, and only that. "I need this now" always works.
+        var gate = Gate(nil, now: Moment(Int(Date().timeIntervalSince1970)), tz: systemTimeZone())
+        func reach(_ name: String) -> Bool { gate.access.site(name, filter: { _ in false }) == .allowed }
+        guard !reach("mail.google.com"), gate.open("mail").ok, reach("mail.google.com"), !reach("reddit.com") else { return fail("the door Mail") }
+        guard gate.open("urgent").ok, reach("example.com"), !reach("reddit.com") else { return fail("I need this now") }
+
+        // An update has to understand what the installed version remembers.
+        if getuid() == 0, let data = try? Data(contentsOf: URL(fileURLWithPath: Paths.guardFile)) {
+            guard (try? JSONDecoder().decode(GateState.self, from: data)) != nil else { return fail("reading the saved state") }
+        }
         if getuid() == 0 {
-            // -n = parse only, nothing is loaded.
-            let r = run("/sbin/pfctl", ["-n", "-a", Paths.pfAnchor, "-f", "-"], input: anchor)
-            guard r.ok else { return fail("pf rules don't parse:\n\(r.err)\n--- rules ---\n\(anchor)") }
-            print("  pf rules parse OK")
-        } else {
-            print("  pf syntax check skipped (needs root)")
+            // -n: only read, nothing is loaded.
+            let r = run("/sbin/pfctl", ["-n", "-a", Paths.pfAnchor, "-f", "-"], input: PFRules.anchor(restrictUpstreamToRoot: true))
+            guard r.ok else { return fail("the firewall doesn't accept the rules:\n\(r.err)") }
         }
         print("SELF-TEST OK")
         return 0

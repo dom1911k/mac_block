@@ -1,0 +1,132 @@
+#!/bin/sh
+# Takes Intent Mode off this Mac.
+#
+#   In Recovery Mode:   sh /Volumes/*/Users/Shared/intentoff
+#   In macOS:           sudo sh /Users/Shared/intentoff --now
+#
+# In Recovery Mode it makes sure that nothing of Intent Mode starts any more, and leaves a small job behind.
+# After the restart that job (--boot) gives the internet settings back and removes the rest, itself included.
+# Only plain sh, because Recovery Mode has little else.
+
+ID=com.intentmode
+BASE="/Library/Application Support/IntentMode"
+ME=/Users/Shared/intentoff
+MARK="/Library/Preferences/$ID.recovery"
+
+STAGE=recovery
+QUIET=""
+for a in "$@"; do
+  case "$a" in
+    --now) STAGE=now ;;
+    --boot) STAGE=boot ;;
+    --quiet) QUIET=1 ;;
+  esac
+done
+if [ "$(id -u 2>/dev/null || echo 0)" != 0 ]; then
+  echo "This needs an administrator: sudo sh $ME --now"
+  exit 1
+fi
+
+# ---------------------------------------------------------------- Recovery Mode
+if [ "$STAGE" = recovery ]; then
+  # "/Volumes/Data/Users/Shared/intentoff" → "/Volumes/Data"
+  ROOT="${0%"$ME"}"
+  if [ -z "$ROOT" ] || [ "$ROOT" = "$0" ]; then
+    echo "This line is for Recovery Mode. In macOS: sudo sh $ME --now"
+    exit 1
+  fi
+  echo "Taking Intent Mode off the disk $ROOT"
+  for f in "/Library/LaunchDaemons/$ID.daemon.plist" "/Library/LaunchAgents/$ID.screen.plist" \
+           "/private/etc/sudoers.d/zz-intentmode-lockdown" "/Library/Managed Preferences/com.google.Chrome.plist"; do
+    rm -f "$ROOT$f"
+    if [ -e "$ROOT$f" ]; then
+      echo "THAT DIDN'T WORK: $ROOT$f is still there. Take a photo of this screen."
+      exit 1
+    fi
+  done
+  JOB="$ROOT/Library/LaunchDaemons/$ID.cleanup.plist"
+  cat > "$JOB" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>$ID.cleanup</string>
+	<key>ProgramArguments</key><array><string>/bin/sh</string><string>$ME</string><string>--boot</string></array>
+	<key>RunAtLoad</key><true/>
+</dict>
+</plist>
+EOF
+  chmod 644 "$JOB"
+  chown 0:0 "$JOB" 2>/dev/null
+  echo "recovered" > "$ROOT$MARK"
+  chmod 644 "$ROOT$MARK"
+  echo
+  echo "DONE. Now restart the Mac: Apple menu at the top left, then Restart."
+  echo "After that it's a normal Mac. The internet can take a minute to come back."
+  exit 0
+fi
+
+# ---------------------------------------------------------------- in macOS
+cd /
+LOGS=/Library/Logs/IntentMode
+mkdir -p "$LOGS"
+cp "$BASE"/*.log "$LOGS"/ 2>/dev/null
+if [ -n "$QUIET" ]; then
+  # Started by Intent Mode itself: let it answer the screen first.
+  exec >>"$LOGS/remove.log" 2>&1 </dev/null
+  sleep 2
+elif [ "$STAGE" = boot ]; then
+  exec >>"$LOGS/remove.log" 2>&1 </dev/null
+fi
+echo "$(date): removing Intent Mode ($STAGE)"
+
+echo "Stopping it"
+launchctl bootout "system/$ID.daemon" 2>/dev/null
+for uid in $(stat -f %u /dev/console) $(ps -axo uid=,comm= | awk '/IntentScreen$/ {print $1}' | sort -u); do
+  [ "$uid" = 0 ] || launchctl bootout "gui/$uid/$ID.screen" 2>/dev/null
+done
+pkill -x intentguard
+pkill -x intentmoded
+pkill -x IntentScreen
+if [ -f "$BASE/test-timer.pid" ]; then
+  TIMER="$(cat "$BASE/test-timer.pid")"
+  # Not when the timer is what started this.
+  [ "$TIMER" = "$$" ] || kill "$TIMER" 2>/dev/null
+fi
+rm -f "/Library/LaunchDaemons/$ID.daemon.plist" "/Library/LaunchAgents/$ID.screen.plist" /etc/sudoers.d/zz-intentmode-lockdown
+
+echo "Giving the internet back"
+pfctl -a com.apple/000.intentmode -F all 2>/dev/null
+[ -f "$BASE/pf-token.txt" ] && pfctl -X "$(cat "$BASE/pf-token.txt")" 2>/dev/null
+# Right after a restart the network settings need a moment.
+n=0
+while [ "$(networksetup -listallnetworkservices 2>/dev/null | wc -l)" -lt 2 ] && [ $n -lt 60 ]; do sleep 1; n=$((n + 1)); done
+TAB="$(printf '\t')"
+if [ -f "$BASE/dns-backup.txt" ]; then
+  while IFS="$TAB" read -r service servers; do
+    [ -n "$service" ] || continue
+    # The servers are separate words on purpose.
+    # shellcheck disable=SC2086
+    networksetup -setdnsservers "$service" $servers
+    echo "  $service: $servers"
+  done < "$BASE/dns-backup.txt"
+fi
+networksetup -listallnetworkservices | tail -n +2 | sed 's/^\*//' | while read -r service; do
+  if networksetup -getdnsservers "$service" 2>/dev/null | grep -q '^127\.0\.0\.1$'; then
+    networksetup -setdnsservers "$service" Empty
+    echo "  $service: automatic"
+  fi
+done
+dscacheutil -flushcache
+killall -HUP mDNSResponder 2>/dev/null
+
+echo "Removing the rest"
+rm -f "/Library/Managed Preferences/com.google.Chrome.plist"
+killall cfprefsd 2>/dev/null
+[ -L /usr/local/bin/intentmode ] && rm -f /usr/local/bin/intentmode
+rm -f /var/run/intentmode.sock
+rm -rf "$BASE"
+[ "$STAGE" = boot ] && [ -f "$MARK" ] && echo "recovered booted" > "$MARK"
+# This job too. It isn't stopped here, because that would stop this script.
+rm -f "/Library/LaunchDaemons/$ID.cleanup.plist" "/Library/LaunchDaemons/$ID.testcleanup.plist" "$ME"
+echo "$(date): done. Logs are in $LOGS"

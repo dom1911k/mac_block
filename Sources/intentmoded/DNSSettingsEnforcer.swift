@@ -6,7 +6,7 @@ import IntentCore
 ///
 /// This is for convenience, not security: pf only lets DNS reach the upstream filter servers,
 /// so if DNS is changed anyway, names simply stop resolving (fail closed).
-/// The original settings are saved once to dns-backup.txt so emergency-off/uninstall can restore them.
+/// The original settings are saved once to dns-backup.txt, so Emergency off and the remover can put them back.
 final class DNSSettingsEnforcer {
     private let q = DispatchQueue(label: "intentmode.dnssettings")
     private let ours = ["127.0.0.1", "::1"]
@@ -14,8 +14,11 @@ final class DNSSettingsEnforcer {
     private var timer: DispatchSourceTimer?
     private var lastFull = Date.distantPast
 
+    private var active = false
+
     func start() {
-        q.async { self.enforceAll() }
+        q.async { self.active = true; self.enforceAll() }
+        guard timer == nil else { return }
         let t = DispatchSource.makeTimerSource(queue: q)
         t.schedule(deadline: .now() + 5, repeating: 5)
         t.setEventHandler { [weak self] in self?.check() }
@@ -23,7 +26,22 @@ final class DNSSettingsEnforcer {
         timer = t
     }
 
+    /// Emergency off: every connection gets back the setting it had before.
+    func stop() {
+        q.sync {
+            active = false
+            let backup = Self.loadBackup()
+            for svc in services() where currentServers(svc) == ours {
+                run(ns, ["-setdnsservers", svc] + (backup[svc] ?? "Empty").split(separator: " ").map(String.init))
+            }
+            try? FileManager.default.removeItem(atPath: Paths.dnsBackup)
+            flushDNSCache()
+            Log.info("name lookups are back to the original settings")
+        }
+    }
+
     private func check() {
+        guard active else { return }
         // Cheap check every 5 s; full pass every 60 s to catch newly added services.
         if Date().timeIntervalSince(lastFull) > 60 || !globalDNSIsOurs() { enforceAll() }
     }

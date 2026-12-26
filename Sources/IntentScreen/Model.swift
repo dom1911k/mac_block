@@ -2,291 +2,192 @@ import AppKit
 import Foundation
 import IntentCore
 
-/// Simple file log for the screen: ~/Library/Logs/IntentMode-screen.log
-enum ScreenLog {
-    private static let q = DispatchQueue(label: "intentmode.screen.log")
-    private static let path = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Logs/IntentMode-screen.log")
-    private static let fmt = ISO8601DateFormatter()
-
-    static func write(_ m: String) {
-        let line = "\(fmt.string(from: Date())) \(m)\n"
-        q.async {
-            let fm = FileManager.default
-            if let size = (try? fm.attributesOfItem(atPath: path))?[.size] as? Int, size > 2_000_000 {
-                try? fm.removeItem(atPath: path)
-            }
-            if !fm.fileExists(atPath: path) { fm.createFile(atPath: path, contents: nil) }
-            if let h = FileHandle(forWritingAtPath: path) {
-                h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close()
-            }
-        }
-    }
-}
-
-/// UI state + talking to the daemon. The screen enforces nothing; it only asks.
+/// What the screen shows, and the way to the daemon. The screen decides nothing.
 final class AppModel: ObservableObject {
-    @Published var status: DaemonStatus?
-    /// When `status` arrived (the countdown runs from the daemon's remainingSeconds, not the Mac's clock).
-    var statusAt = Date()
-    @Published var daemonReachable = true
-    @Published var selectedMode: String?
-    @Published var intentText = ""
-    @Published var errorText: String?
-    @Published var infoText: String?
+    enum Panel { case none, myPage, week, exception, emergency }
+
+    @Published var status: Status?
+    @Published var answering = false
     @Published var busy = false
-    @Published var now = Date()
+    @Published var panel = Panel.none { didSet { message = nil; adminPassword = "" } }
+    @Published var page: MyPage?
+    @Published var week: Week?
 
-    // Wi-Fi: temporarily shows the menu bar so the system Wi-Fi menu can be used.
-    @Published var wifiUntil: Date?
+    @Published var message: String?
+    @Published var isError = false
 
-    // Session panel
-    @Published var extensionReason = ""
-    @Published var confirmEnd = false
-
-    // Dev-build emergency off
-    @Published var showEmergency = false
+    @Published var purpose = ""
+    @Published var noteText = ""
+    @Published var whatText = ""
     @Published var adminUser = NSUserName()
     @Published var adminPassword = ""
+    /// The list "refused just now" in the corner.
+    @Published var showsMissing = false
+    /// Tapped before the daemon was up. Carried out as soon as it is.
+    @Published var urgentWanted = false
+    /// Until then the menu bar can be reached, to choose a Wi-Fi network.
+    @Published var wifiUntil: Date?
 
-    private let ipcQueue = DispatchQueue(label: "intentmode.screen.ipc")
+    private let queue = DispatchQueue(label: "intentmode.screen")
     private var polling = false
-    /// Bumped after every command; poll results that started earlier are stale and ignored.
-    private var epoch = 0
-    private var lastPollError: String?
+    /// Answers to questions from before the last tap are thrown away.
+    private var taps = 0
+    private var lastAnswer = Date.distantPast
+    private var messageAt = Date()
+    private var launched: String?
+    let started = Date()
 
-    var wifiActive: Bool { (wifiUntil ?? .distantPast) > now }
+    /// The daemon is away for a few seconds during an update. That's no reason to close an open visit.
+    var state: String { answering || Date().timeIntervalSince(lastAnswer) < 15 ? status?.state ?? "locked" : "locked" }
+    var wifiIsOpen: Bool { (wifiUntil ?? .distantPast) > Date() }
 
-    func poll() {
+    // MARK: the daemon
+
+    func tick() {
+        if message != nil && Date().timeIntervalSince(messageAt) > 12 { message = nil }
         guard !polling else { return }
         polling = true
-        let started = epoch
-        ipcQueue.async {
-            let t0 = Date()
-            var r: IPCResponse?
-            var err: String?
-            do { r = try IPCClient.send(IPCRequest(cmd: "status"), timeoutSeconds: 5) } catch { err = "\(error)" }
-            let took = Date().timeIntervalSince(t0)
+        let before = taps
+        queue.async {
+            let answer = try? IPCClient.send(IPCRequest("status"), timeoutSeconds: 5)
             DispatchQueue.main.async {
                 self.polling = false
-                if took > 2 { ScreenLog.write("status poll slow: \(String(format: "%.1f", took)) s") }
-                guard started == self.epoch else { return } // a command finished meanwhile; this answer is old
-                if let s = r?.status {
-                    if self.status?.state != s.state { ScreenLog.write("daemon state → \(s.state) \(s.modeId ?? "")") }
-                    self.status = s
-                    self.statusAt = Date()
-                    self.daemonReachable = true
-                    self.lastPollError = nil
-                } else {
-                    let e = err ?? r?.error ?? "no status in reply"
-                    if e != self.lastPollError { ScreenLog.write("status poll FAILED: \(e)") }
-                    self.lastPollError = e
-                    self.daemonReachable = false
-                }
+                if before == self.taps { self.take(answer) }
             }
         }
+        if showsMissing || panel == .myPage { refreshPage() }
     }
 
-    func send(_ req: IPCRequest, completion: @escaping (IPCResponse) -> Void) {
+    private func take(_ answer: IPCResponse?) {
+        guard let st = answer?.status else {
+            answering = false
+            return
+        }
+        status = st
+        answering = true
+        lastAnswer = Date()
+        if urgentWanted {
+            urgentWanted = false
+            if st.open?.door != "urgent" { urgent() }
+        }
+        if let open = st.open, let items = open.launch, open.id != launched {
+            launched = open.id
+            // The full-screen window has to be gone first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { items.forEach(self.launch) }
+        }
+        if st.open == nil { showsMissing = false }
+    }
+
+    func send(_ request: IPCRequest, then: ((IPCResponse) -> Void)? = nil) {
         busy = true
-        ipcQueue.async {
-            let r: IPCResponse
-            do { r = try IPCClient.send(req, timeoutSeconds: 30) } catch {
-                r = .fail("\(error)")
-            }
-            ScreenLog.write("\(req.cmd) → \(r.ok ? "ok" : "FAILED: \(r.error ?? "")")\(r.message.map { " (\($0))" } ?? "")")
+        message = nil
+        queue.async {
+            let answer: IPCResponse
+            do { answer = try IPCClient.send(request, timeoutSeconds: 30) } catch { answer = .fail("\(error)") }
             DispatchQueue.main.async {
-                self.epoch += 1
+                self.taps += 1
                 self.busy = false
-                completion(r)
-                self.poll()
+                self.message = answer.message
+                self.isError = !answer.ok
+                self.messageAt = Date()
+                self.take(answer)
+                then?(answer)
             }
         }
     }
 
-    func notifyLaunch(pid: pid_t) {
-        ipcQueue.async { _ = try? IPCClient.send(IPCRequest(cmd: "app_launched", pid: pid), timeoutSeconds: 3) }
+    func appStarted(pid: pid_t) {
+        queue.async { _ = try? IPCClient.send(IPCRequest("app_launched", pid: pid), timeoutSeconds: 3) }
     }
 
-    // MARK: actions
+    // MARK: taps
 
-    func startSession() {
-        guard let mode = selectedMode else { return }
-        errorText = nil
-        send(IPCRequest(cmd: "start", mode: mode, intent: intentText)) { r in
-            if r.ok {
-                self.intentText = ""
-                self.selectedMode = nil
-                if r.waitSeconds == nil { self.launch(r.launch ?? []) }
-                // Otherwise the daemon pauses first; `checkPendingStart` confirms when the pause is over.
-            } else {
-                self.errorText = r.error
-            }
-        }
+    func open(_ door: String) { send(IPCRequest("open", door: door)) { if $0.ok { self.panel = .none } } }
+
+    func urgent() {
+        panel = .none
+        guard answering else { urgentWanted = true; return }
+        send(IPCRequest("open", door: "urgent")) { if $0.status == nil { self.urgentWanted = true; self.message = nil } }
     }
-
-    private var confirming = false
-
-    /// Called on every status update: confirms a paused start once its countdown reaches 0.
-    func checkPendingStart() {
-        guard let st = status, st.pendingModeId != nil, (st.pendingReadyIn ?? 1) == 0, !confirming else { return }
-        confirming = true
-        send(IPCRequest(cmd: "start_confirm")) { r in
-            self.confirming = false
-            if r.ok { self.launch(r.launch ?? []) } else { self.errorText = r.error }
-        }
+    func somethingElse() {
+        send(IPCRequest("open", door: "something_else", text: purpose)) { if $0.ok { self.purpose = "" } }
     }
-
-    @Published var noteText = ""
-
-    // MARK: open session (escape hatch)
-
-    @Published var escapeReasonText = ""
-    @Published var challengeInput = ""
-    @Published var challengeMessage: String?
-    private var escapeConfirming = false
-
-    func requestEscape(modeId: String) {
-        errorText = nil
-        send(IPCRequest(cmd: "escape_request", mode: modeId, reason: escapeReasonText)) { r in
-            if r.ok { self.escapeReasonText = ""; self.selectedMode = nil; self.challengeInput = "" }
-            else { self.errorText = r.error }
-        }
+    func exception(place: String, reason: String) {
+        send(IPCRequest("open", door: "exception", text: reason, place: place)) { if $0.ok { self.panel = .none } }
     }
-
-    /// Called on every keystroke of the retype: one typo resets it.
-    func challengeChanged(_ typed: String) {
-        guard let target = status?.escapeChallenge, !typed.isEmpty else { return }
-        if !target.hasPrefix(typed) {
-            NSSound.beep()
-            challengeMessage = "Typo — start again from the beginning."
-            DispatchQueue.main.async { self.challengeInput = "" }
-        } else if typed == target {
-            challengeMessage = nil
-            send(IPCRequest(cmd: "escape_challenge", intent: typed)) { r in
-                if !r.ok { self.challengeMessage = r.error; self.challengeInput = "" }
-            }
-        } else {
-            challengeMessage = nil
-        }
-    }
-
-    func cancelEscape() {
-        send(IPCRequest(cmd: "escape_cancel")) { _ in self.challengeInput = ""; self.challengeMessage = nil }
-    }
-
-    /// Starts the open session once its waiting time is over.
-    func checkEscapeConfirm() {
-        guard let st = status, st.escapeStage == "waiting", (st.escapeReadyIn ?? 1) == 0, !escapeConfirming else { return }
-        escapeConfirming = true
-        send(IPCRequest(cmd: "escape_confirm")) { r in
-            self.escapeConfirming = false
-            if r.ok { self.launch(r.launch ?? []) } else { self.errorText = r.error }
-        }
-    }
-
-    // MARK: weekly overview
-
-    @Published var showWeek = false
-    @Published var weekStats: WeekStats?
-
-    func openWeek() {
-        showWeek = true
-        send(IPCRequest(cmd: "stats")) { r in self.weekStats = r.stats }
-    }
-
-    /// The first time the lock screen is shown on a Sunday, the weekly review opens by itself.
-    func maybeShowSundayReview() {
-        guard status?.state == "locked", Calendar.current.component(.weekday, from: now) == 1 else { return }
-        let key = "reviewShown"
-        let today = ISO8601DateFormatter.string(from: now, timeZone: .current, formatOptions: [.withFullDate])
-        guard UserDefaults.standard.string(forKey: key) != today else { return }
-        UserDefaults.standard.set(today, forKey: key)
-        ScreenLog.write("showing the Sunday review")
-        openWeek()
-    }
-
-    func openChromeProfile() {
-        let url = URL(fileURLWithPath: "/Users/Shared/IntentMode/IntentMode-Chrome.mobileconfig")
-        NSWorkspace.shared.open(url)
-    }
-
+    func answer(_ text: String?) { send(IPCRequest("answer", text: text)) { _ in self.whatText = "" } }
     func addNote() {
-        let t = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        send(IPCRequest(cmd: "note_add", note: t)) { r in
-            if r.ok { self.noteText = "" } else { self.errorText = r.error }
+        guard !noteText.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        send(IPCRequest("note_add", text: noteText)) { if $0.ok { self.noteText = "" } }
+    }
+
+    func showWeek() {
+        panel = .week
+        send(IPCRequest("week")) { self.week = $0.week }
+    }
+    func showMyPage() { panel = .myPage; refreshPage() }
+    func showException() { panel = .exception; refreshPage() }
+    func toggleMissing() {
+        showsMissing.toggle()
+        if showsMissing { refreshPage() }
+    }
+    private func refreshPage() {
+        queue.async {
+            guard let p = (try? IPCClient.send(IPCRequest("mypage"), timeoutSeconds: 5))?.page else { return }
+            DispatchQueue.main.async { self.page = p }
+        }
+    }
+    /// A change on "My page". The page is shown again with it.
+    func change(_ request: IPCRequest, then: ((IPCResponse) -> Void)? = nil) {
+        send(request) { r in
+            self.refreshPage()
+            then?(r)
+        }
+    }
+    func withPassword(_ cmd: String, then: ((IPCResponse) -> Void)? = nil) {
+        let password = adminPassword
+        adminPassword = ""
+        send(IPCRequest(cmd, user: adminUser, password: password)) { r in
+            if r.ok && cmd == "off" { self.panel = .none }
+            self.refreshPage()
+            then?(r)
         }
     }
 
-    func deleteNote(_ id: String) {
-        send(IPCRequest(cmd: "note_delete", noteId: id)) { _ in }
-    }
+    // MARK: programs
 
-    func cancelPendingStart() {
-        send(IPCRequest(cmd: "start_cancel")) { _ in }
-    }
-
-    func endSession() {
-        send(IPCRequest(cmd: "end", reason: "ended early from the timer window")) { r in
-            self.confirmEnd = false
-            if !r.ok { self.errorText = r.error }
+    /// Opens a door's program, or its pages in Chrome when it has no program or that isn't installed.
+    private func launch(_ item: Launch) {
+        let workspace = NSWorkspace.shared
+        let options = NSWorkspace.OpenConfiguration()
+        options.activates = true
+        if item.app != SiteLists.chrome, let app = workspace.urlForApplication(withBundleIdentifier: item.app) {
+            workspace.openApplication(at: app, configuration: options)
+            return
         }
-    }
-
-    func requestExtension() {
-        send(IPCRequest(cmd: "extend_request")) { r in
-            if !r.ok { self.errorText = r.error }
+        guard let chrome = workspace.urlForApplication(withBundleIdentifier: SiteLists.chrome) else {
+            message = "Google Chrome isn't installed."
+            isError = true
+            return
         }
+        let pages = item.pages.compactMap(URL.init)
+        if pages.isEmpty { workspace.openApplication(at: chrome, configuration: options) }
+        else { workspace.open(pages, withApplicationAt: chrome, configuration: options) }
     }
 
-    func confirmExtension() {
-        send(IPCRequest(cmd: "extend_confirm", reason: extensionReason)) { r in
-            if r.ok { self.extensionReason = ""; self.errorText = nil } else { self.errorText = r.error }
-        }
-    }
-
-    /// Test mode only: no password needed, turns everything off and uninstalls.
-    func stopTest() {
-        send(IPCRequest(cmd: "emergency_off")) { r in
-            if r.ok { self.infoText = r.message } else { self.errorText = r.error }
-        }
-    }
-
-    func emergencyOff() {
-        send(IPCRequest(cmd: "emergency_off", username: adminUser, password: adminPassword)) { r in
-            self.adminPassword = ""
-            if r.ok { self.infoText = r.message; self.showEmergency = false } else { self.errorText = r.error }
-        }
-    }
-
-    /// Opens the mode's apps. For Chrome with arguments (e.g. --app=…) when Chrome is already
-    /// running, the arguments are passed to the running instance by starting its binary directly.
-    func launch(_ items: [LaunchItem]) {
-        for item in items {
-            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: item.bundleId) else {
-                errorText = "App not installed: \(item.bundleId)"
-                continue
-            }
-            let args = item.args ?? []
-            let running = !NSRunningApplication.runningApplications(withBundleIdentifier: item.bundleId).isEmpty
-            if running && !args.isEmpty, let exe = Bundle(url: url)?.executableURL {
-                let p = Process()
-                p.executableURL = exe
-                p.arguments = args
-                try? p.run()
-            } else {
-                let cfg = NSWorkspace.OpenConfiguration()
-                cfg.arguments = args
-                cfg.activates = true
-                NSWorkspace.shared.openApplication(at: url, configuration: cfg) { _, err in
-                    if let err { DispatchQueue.main.async { self.errorText = "Could not open \(item.bundleId): \(err.localizedDescription)" } }
+    /// The programs on this Mac, for "Add a program".
+    static func installedPrograms() -> [Status.Choice] {
+        let fm = FileManager.default
+        var found: [String: String] = [:]
+        for folder in ["/Applications", "/Applications/Utilities", NSHomeDirectory() + "/Applications"] {
+            for file in (try? fm.contentsOfDirectory(atPath: folder)) ?? [] {
+                var paths = [folder + "/" + file]
+                if !file.contains(".") { paths = ((try? fm.contentsOfDirectory(atPath: paths[0])) ?? []).map { paths[0] + "/" + $0 } }
+                for p in paths where p.hasSuffix(".app") {
+                    if let id = Bundle(path: p)?.bundleIdentifier { found[id] = String((p as NSString).lastPathComponent.dropLast(4)) }
                 }
             }
         }
+        return found.map { .init(id: $0.key, name: $0.value) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
-}
-
-func formatRemaining(_ seconds: Int) -> String {
-    let s = max(0, seconds)
-    return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
 }

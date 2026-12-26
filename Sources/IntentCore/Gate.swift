@@ -112,7 +112,7 @@ public struct Gate {
     // MARK: what is open
 
     var rules: Rules { s.active ?? .defaults }
-    var today: String { s.day?.date ?? dayOf(now: now, tz: tz) }
+    public var today: String { s.day?.date ?? dayOf(now: now, tz: tz) }
     private var known: Known { [.mac: s.file] }
     public var isOff: Bool { s.off_until != nil }
 
@@ -411,15 +411,15 @@ public struct Gate {
     }
 
     public mutating func addExtension(_ text: String) -> IPCResponse {
-        guard let id = OwnPage.extensionID(from: text) else { return .fail("Paste the link of the extension's page in the Chrome Web Store.") }
-        guard !s.own.extensions.contains(id) else { return .fail("That extension is allowed already.") }
-        s.own.extensions.append(id)
-        return changed("Allowed a Chrome extension", stricter: false)
+        guard let found = OwnPage.chromeExtension(from: text) else { return .fail("Paste the link of the extension's page in the Chrome Web Store.") }
+        guard !s.own.extensions.contains(where: { $0.id == found.id }) else { return .fail("That extension is allowed already.") }
+        s.own.extensions.append(found)
+        return changed("Allowed the extension \(found.name)", stricter: false)
     }
     public mutating func removeExtension(_ id: String) -> IPCResponse {
-        guard s.own.extensions.contains(id) else { return .fail("That isn't on the list.") }
-        s.own.extensions.removeAll { $0 == id }
-        return changed("Removed a Chrome extension", stricter: true)
+        guard let found = s.own.extensions.first(where: { $0.id == id }) else { return .fail("That isn't on the list.") }
+        s.own.extensions.removeAll { $0.id == id }
+        return changed("Removed the extension \(found.name)", stricter: true)
     }
 
     /// The owner's document. It has to be behind the door "Mail, Docs and Sheets", so it opens nothing new.
@@ -585,7 +585,7 @@ public struct Gate {
             s.pending.first { $0.field == field && $0.value == .text(value) }.map { max(0, $0.since + r.int(.loosening_h) * 3600 - now) }
         }
         p.document = s.own.document
-        var ours = Set(s.own.apps.map(\.id) + s.own.extensions.map { "extension:\($0)" })
+        var ours = Set(s.own.apps.map(\.id) + s.own.extensions.map { "extension:\($0.id)" })
         for t in OwnPage.Target.allCases {
             let prefix = t.category.map { $0.rawValue + ":" } ?? "site:"
             let field: RuleName = t == .everywhere ? .tools : t.isClosedList ? .closed : .door_places
@@ -603,7 +603,7 @@ public struct Gate {
             p.groups.append(.init(id: t.rawValue, name: t.name, sites: sites))
         }
         p.apps = s.own.apps.map { .init(id: $0.id, name: $0.name, opensIn: waits(.tools, $0.id)) }
-        p.extensions = s.own.extensions.map { .init(id: $0, name: $0, opensIn: waits(.tools, "extension:\($0)")) }
+        p.extensions = s.own.extensions.map { .init(id: $0.id, name: $0.name, opensIn: waits(.tools, "extension:\($0.id)")) }
         p.refused = refused.list(now: now)
         if let d = lastDoor, let t = OwnPage.Target(rawValue: d.rawValue) { p.refusedDoor = t.rawValue; p.refusedDoorName = t.name }
         p.places = SiteLists.exceptionPlaces(s.own).map { .init(id: $0.id, name: $0.name) }

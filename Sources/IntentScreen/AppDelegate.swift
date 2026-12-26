@@ -18,8 +18,8 @@ final class KioskWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
-/// Small always-on-top timer window shown during a session.
-final class SessionPanel: NSPanel {
+/// The small timer, always on top.
+final class CornerPanel: NSPanel {
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 120),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -38,208 +38,179 @@ final class SessionPanel: NSPanel {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private enum UIMode { case none, kiosk, session }
+    private enum Mode { case start, locked, open, off }
 
     let model = AppModel()
-    private var uiMode: UIMode = .none
-    private var kioskWindows: [KioskWindow] = []
-    private var panel: SessionPanel?
-    private var panelHost: NSHostingView<SessionView>?
+    private var mode = Mode.start
+    private var windows: [KioskWindow] = []
+    private var panel: CornerPanel?
+    private var host: NSHostingView<CornerView>?
+    private var menuItem: NSStatusItem?
     private var timer: Timer?
-    private var lastWarning = false
-    private var lastState: String?
+    private var warned = false
     private var cancellables = Set<AnyCancellable>()
-    var allowQuit = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        ScreenLog.write("IntentScreen \(BuildInfo.version) started (pid \(getpid()))")
         NSApp.appearance = NSAppearance(named: .darkAqua)
-        buildMainMenu()
-        model.poll()
+        buildMenu()
 
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.model.tick()
+            self?.show()
+        }
         RunLoop.main.add(timer!, forMode: .common)
 
-        let ws = NSWorkspace.shared.notificationCenter
-        ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.model.poll()
-            self?.enforceUI(force: true)
-        }
-        ws.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.enforceUI(force: true)
-        }
-        ws.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] n in
-            if let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
-                self?.model.notifyLaunch(pid: app.processIdentifier)
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.model.tick()
+                self?.show(force: true)
             }
+        }
+        workspace.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] n in
+            if let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { self?.model.appStarted(pid: app.processIdentifier) }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            // Deferred: this notification also fires *while* we switch modes (the Dock and menu bar
-            // coming back changes the screen layout). Rebuilding the lock windows right then would
-            // cover the session timer with a stale lock screen.
+            // Later, because this also comes while we switch ourselves: the Dock and the menu bar change the screen too.
             DispatchQueue.main.async {
-                guard let self, self.uiMode == .kiosk else { return }
-                self.rebuildKioskWindows()
+                guard let self, self.mode == .locked else { return }
+                self.buildWindows()
             }
         }
-        // React to status changes right away instead of waiting for the next tick.
-        model.$status.receive(on: RunLoop.main).sink { [weak self] _ in
-            DispatchQueue.main.async { self?.enforceUI() }
-        }.store(in: &cancellables)
-
-        enforceUI(force: true)
+        // At once, not only with the next second.
+        model.$status.receive(on: RunLoop.main).sink { [weak self] _ in DispatchQueue.main.async { self?.show() } }.store(in: &cancellables)
+        model.tick()
+        show(force: true)
     }
 
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        allowQuit ? .terminateNow : .terminateCancel
-    }
+    /// ⌘Q does nothing. launchd stops this program when it has to go.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { .terminateCancel }
 
-    private func tick() {
-        model.now = Date()
-        model.poll()
-        model.checkPendingStart()
-        model.checkEscapeConfirm()
-        model.maybeShowSundayReview()
-        enforceUI()
-    }
+    // MARK: what is on the screen
 
-    // MARK: UI switching
-
-    private func enforceUI(force: Bool = false) {
-        let st = model.status
-        if st?.exempt == true {
-            // This account is exempt (e.g. the separate admin account). Exit cleanly; launchd won't restart us.
-            allowQuit = true
-            NSApp.terminate(nil)
-            exit(0)
+    private func show(force: Bool = false) {
+        switch model.state {
+        case "open": showCorner()
+        case "off": showOff()
+        default: showLocked(force: force)
         }
-        let state = (model.daemonReachable ? st?.state : nil) ?? "locked"
-        if state != lastState {
-            ScreenLog.write("UI: \(lastState ?? "start") → \(state) (daemon reachable: \(model.daemonReachable))")
-            model.errorText = nil
-            model.confirmEnd = false
-            lastState = state
-        }
-        if state == "locked" {
-            showKiosk(force: force)
-        } else {
-            showSession()
-        }
-        let warning = st?.warning == true
-        if warning && !lastWarning { NSSound(named: "Glass")?.play() }
-        lastWarning = warning
+        let warning = model.status?.open?.warning == true
+        if warning && !warned { NSSound(named: "Glass")?.play() }
+        warned = warning
     }
 
-    private func showKiosk(force: Bool) {
-        if uiMode != .kiosk {
-            ScreenLog.write("UI: showing lock screen")
-            panel?.orderOut(nil)
-            panel = nil
-            panelHost = nil
+    private func leaveMode(for new: Mode) {
+        mode = new   // first, because the lines below change the screen and call us again
+        windows.forEach { $0.orderOut(nil) }
+        windows.removeAll()
+        panel?.orderOut(nil)
+        panel = nil
+        host = nil
+        if let m = menuItem { NSStatusBar.system.removeStatusItem(m) }
+        menuItem = nil
+        if new != .locked {
+            NSApp.presentationOptions = []
+            NSApp.setActivationPolicy(.accessory)
+            model.wifiUntil = nil
+            model.panel = .none
+        }
+    }
+
+    private func showLocked(force: Bool) {
+        if mode != .locked {
+            leaveMode(for: .locked)
             NSApp.setActivationPolicy(.regular)
-            uiMode = .kiosk
-            rebuildKioskWindows()
+            buildWindows()
         }
-        applyKioskPresentation()
-        // While "Join Wi-Fi…" is active, don't grab focus back: the Wi-Fi password dialog needs it.
-        let grab = force || !model.wifiActive
-        if grab && !NSApp.isActive {
-            NSApp.activate(ignoringOtherApps: true)
+        applyKiosk()
+        // While a Wi-Fi network is chosen, its password window needs the keyboard.
+        if force || !model.wifiIsOpen {
+            if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+            if let main = windows.first, !main.isKeyWindow || force { main.makeKeyAndOrderFront(nil) }
         }
-        if grab, let main = kioskWindows.first, !main.isKeyWindow || force {
-            main.makeKeyAndOrderFront(nil)
-        }
-        kioskWindows.dropFirst().forEach { $0.orderFrontRegardless() }
+        windows.dropFirst().forEach { $0.orderFrontRegardless() }
     }
 
-    /// Kiosk = no Dock, no menu bar, no ⌘-Tab, no Force Quit window, no logout/restart dialog.
-    /// "Join Wi-Fi…" relaxes this for 2 minutes so the menu bar's Wi-Fi menu can be used.
-    /// (Only valid combinations are used — invalid ones make AppKit throw.)
-    private func applyKioskPresentation() {
-        let wifi = model.wifiActive
-        let opts: NSApplication.PresentationOptions = wifi
+    /// No Dock, no menu bar, no switching. "Wi-Fi" relaxes that for 2 minutes. AppKit accepts only certain combinations.
+    private func applyKiosk() {
+        let wifi = model.wifiIsOpen
+        let options: NSApplication.PresentationOptions = wifi
             ? [.autoHideDock, .disableProcessSwitching, .disableForceQuit, .disableSessionTermination, .disableHideApplication]
             : [.hideDock, .hideMenuBar, .disableAppleMenu, .disableProcessSwitching, .disableForceQuit,
                .disableSessionTermination, .disableHideApplication]
-        if NSApp.presentationOptions != opts { NSApp.presentationOptions = opts }
-        // Normally above everything; during Wi-Fi mode at normal level so menus and password dialogs show on top.
+        if NSApp.presentationOptions != options { NSApp.presentationOptions = options }
         let level: NSWindow.Level = wifi ? .normal : .screenSaver
-        for w in kioskWindows where w.level != level { w.level = level }
+        for w in windows where w.level != level { w.level = level }
     }
 
-    private func rebuildKioskWindows() {
-        kioskWindows.forEach { $0.orderOut(nil) }
-        kioskWindows.removeAll()
+    private func buildWindows() {
+        windows.forEach { $0.orderOut(nil) }
+        windows.removeAll()
         let screens = NSScreen.screens
         guard !screens.isEmpty else { return }
-        let primary = NSScreen.main ?? screens[0]
-        let ordered = [primary] + screens.filter { $0 != primary }
-        for (i, screen) in ordered.enumerated() {
+        let first = NSScreen.main ?? screens[0]
+        for screen in [first] + screens.filter({ $0 != first }) {
             let w = KioskWindow(frame: screen.frame)
-            if i == 0 {
-                w.contentView = NSHostingView(rootView: LockView(model: model))
-            } else {
-                let v = NSView(frame: screen.frame)
-                v.wantsLayer = true
-                v.layer?.backgroundColor = NSColor(calibratedRed: 0.07, green: 0.07, blue: 0.08, alpha: 1).cgColor
-                w.contentView = v
+            if screen == first { w.contentView = NSHostingView(rootView: LockView(model: model)) } else {
+                w.contentView = NSHostingView(rootView: Look.background)
             }
-            kioskWindows.append(w)
+            windows.append(w)
         }
-        applyKioskPresentation()
-        kioskWindows.first?.makeKeyAndOrderFront(nil)
-        kioskWindows.dropFirst().forEach { $0.orderFrontRegardless() }
+        applyKiosk()
+        windows.first?.makeKeyAndOrderFront(nil)
+        windows.dropFirst().forEach { $0.orderFrontRegardless() }
     }
 
-    private func showSession() {
-        if uiMode != .session {
-            uiMode = .session   // set first: the calls below trigger screen-change notifications
-            ScreenLog.write("UI: showing session timer")
-            kioskWindows.forEach { $0.orderOut(nil) }
-            kioskWindows.removeAll()
-            NSApp.presentationOptions = []
-            NSApp.setActivationPolicy(.accessory)
-            let p = SessionPanel()
-            let host = NSHostingView(rootView: SessionView(model: model))
-            p.contentView = host
+    private func showCorner() {
+        if mode != .open {
+            leaveMode(for: .open)
+            let h = NSHostingView(rootView: CornerView(model: model))
+            let p = CornerPanel()
+            p.contentView = h
             panel = p
-            panelHost = host
-            model.wifiUntil = nil
+            host = h
         }
-        // Safety net: no lock windows may exist during a session.
-        if !kioskWindows.isEmpty {
-            ScreenLog.write("UI: removing \(kioskWindows.count) stray lock window(s) during session")
-            kioskWindows.forEach { $0.orderOut(nil) }
-            kioskWindows.removeAll()
-        }
-        guard let p = panel, let host = panelHost else { return }
-        // Keep the panel sized to its content and pinned to the top-right corner.
-        let size = host.fittingSize
-        if let screen = NSScreen.main {
-            let vf = screen.visibleFrame
-            let frame = NSRect(x: vf.maxX - size.width - 16, y: vf.maxY - size.height - 16, width: size.width, height: size.height)
+        guard let p = panel, let h = host else { return }
+        let size = h.fittingSize
+        if let area = NSScreen.main?.visibleFrame {
+            let frame = NSRect(x: area.maxX - size.width - 16, y: area.maxY - size.height - 16, width: size.width, height: size.height)
             if p.frame != frame { p.setFrame(frame, display: true) }
         }
         if !p.isVisible { p.orderFrontRegardless() }
     }
 
+    /// Emergency off: only a small item in the menu bar.
+    private func showOff() {
+        guard mode != .off else { return }
+        leaveMode(for: .off)
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.title = "Intent Mode: off until \(model.status?.offUntil ?? "04:00")"
+        let menu = NSMenu()
+        let on = NSMenuItem(title: "Turn it on now", action: #selector(turnOn), keyEquivalent: "")
+        on.target = self
+        menu.addItem(on)
+        item.menu = menu
+        menuItem = item
+    }
+    @objc private func turnOn() { model.send(IPCRequest("on")) }
+
     // MARK: menu
 
-    /// Minimal menu: no Quit item (so ⌘Q does nothing) and no Paste.
-    private func buildMainMenu() {
+    /// Never seen, but it makes ⌘C and ⌘V work. There is no "Quit".
+    private func buildMenu() {
         let main = NSMenu()
         let appItem = NSMenuItem()
         appItem.submenu = NSMenu(title: "Intent Mode")
         main.addItem(appItem)
-
-        let editItem = NSMenuItem()
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
         edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
         edit.addItem(.separator())
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editItem = NSMenuItem()
         editItem.submenu = edit
         main.addItem(editItem)
         NSApp.mainMenu = main
