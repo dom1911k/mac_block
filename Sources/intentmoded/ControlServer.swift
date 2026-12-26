@@ -16,12 +16,12 @@ final class ControlServer {
         let path = Paths.socket
         unlink(path)
         fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { throw ConfigError("control socket() failed") }
+        guard fd >= 0 else { throw IntentError("control socket() failed") }
         var addr = try UnixSocket.makeAddress(path)
         let r = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        guard r == 0 else { throw ConfigError("cannot bind \(path): \(String(cString: strerror(errno)))") }
+        guard r == 0 else { throw IntentError("cannot bind \(path): \(String(cString: strerror(errno)))") }
         chmod(path, 0o666)
         listen(fd, 32)
         Sock.setBlocking(fd, false)

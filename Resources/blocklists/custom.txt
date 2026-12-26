@@ -1,1 +1,0 @@
-# Your own blocked domains, one per line (subdomains included). Applies in every mode.

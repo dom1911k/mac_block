@@ -1,23 +1,11 @@
 // The version line is rewritten by scripts/build.sh from the VERSION file.
 public enum BuildInfo {
-    public static let version = "0.4.2"
+    public static let version = "0.5.0"
 
-    /// Dev builds include `learn`, `emergency-off` and the emergency button on the intent screen.
-    /// Release builds (Phase 4) are compiled with INTENTMODE_RELEASE and drop them.
-    #if INTENTMODE_RELEASE
-    public static let isDevBuild = false
-    #else
-    public static let isDevBuild = true
-    #endif
-}
-
-public enum LockdownSupport {
-    /// The oldest version that fully supports lock-down. During lock-down, (auto-)rollback never goes below it:
-    /// older versions don't know lock-down, so they'd reopen escape routes and leave sudo blocked forever.
-    public static let minimumVersion = "0.4.2"
-    public static var active: Bool { FileManager.default.fileExists(atPath: Paths.base + "/lockdown.json") }
-    public static func allowsRollback(to v: String) -> Bool {
-        !active || !VersionCompare.isNewer(minimumVersion, than: v)
+    /// The oldest version that understands guard.json and lock-down. Going back never goes below it.
+    static let oldestGoodVersion = "0.5.0"
+    public static func canGoBack(to v: String) -> Bool {
+        VersionCompare.parse(v) != nil && !VersionCompare.isNewer(oldestGoodVersion, than: v)
     }
 }
 
@@ -43,13 +31,3 @@ public enum VersionCompare {
     }
 }
 
-import Foundation
-
-public enum TextUtil {
-    /// Counts words that contain at least one letter or digit (so "- - -" doesn't count).
-    public static func wordCount(_ s: String) -> Int {
-        s.split(whereSeparator: { $0.isWhitespace })
-            .filter { $0.contains(where: { $0.isLetter || $0.isNumber }) }
-            .count
-    }
-}

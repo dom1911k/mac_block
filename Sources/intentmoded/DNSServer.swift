@@ -160,7 +160,7 @@ final class DNSServer {
 
     private func bind(ip: String, v6: Bool, stream: Bool) throws -> Int32 {
         let fd = socket(v6 ? AF_INET6 : AF_INET, stream ? SOCK_STREAM : SOCK_DGRAM, 0)
-        guard fd >= 0 else { throw ConfigError("socket() failed") }
+        guard fd >= 0 else { throw IntentError("socket() failed") }
         var one: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
         if v6 { setsockopt(fd, Int32(IPPROTO_IPV6), IPV6_V6ONLY, &one, socklen_t(MemoryLayout<Int32>.size)) }
@@ -168,7 +168,7 @@ final class DNSServer {
         guard r == 0 else {
             let e = String(cString: strerror(errno))
             close(fd)
-            throw ConfigError("cannot bind \(ip):53 (\(e)) — is another DNS server running?")
+            throw IntentError("cannot bind \(ip):53 (\(e)) — is another DNS server running?")
         }
         if stream { listen(fd, 64) }
         Sock.setBlocking(fd, false)

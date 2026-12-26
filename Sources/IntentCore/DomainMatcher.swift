@@ -2,15 +2,13 @@ import Foundation
 
 /// Domain list matching.
 ///
-/// Entry syntax (used everywhere in config.json):
+/// Entry syntax :
 ///   "claude.ai"        → claude.ai and every subdomain (*.claude.ai)
 ///   "*.claude.ai"      → same as above
 ///   "=docs.google.com" → exactly docs.google.com, no subdomains
-///   "*"                → everything (used internally for learn mode)
 public struct DomainMatcher {
     private var suffixes = Set<String>()
     private var exact = Set<String>()
-    public private(set) var matchesEverything = false
 
     public init(entries: [String]) {
         for raw in entries { add(raw) }
@@ -18,13 +16,12 @@ public struct DomainMatcher {
 
     public init() {}
 
-    public var isEmpty: Bool { suffixes.isEmpty && exact.isEmpty && !matchesEverything }
+    public var isEmpty: Bool { suffixes.isEmpty && exact.isEmpty }
     public var count: Int { suffixes.count + exact.count }
 
     public mutating func add(_ raw: String) {
         var e = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if e.isEmpty || e.hasPrefix("#") { return }
-        if e == "*" { matchesEverything = true; return }
         var isExact = false
         if e.hasPrefix("=") { isExact = true; e.removeFirst() }
         if e.hasPrefix("*.") { e.removeFirst(2) }
@@ -40,7 +37,6 @@ public struct DomainMatcher {
     }
 
     public func matches(_ name: String) -> Bool {
-        if matchesEverything { return true }
         let n = DomainMatcher.normalize(name)
         if n.isEmpty { return false }
         if exact.contains(n) { return true }

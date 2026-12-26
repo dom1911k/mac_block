@@ -37,7 +37,7 @@ public struct UpdateState: Codable {
         try? FileManager.default.removeItem(atPath: tmp)
         try FileManager.default.createSymbolicLink(atPath: tmp, withDestinationPath: "versions/\(version)")
         guard rename(tmp, Paths.current) == 0 else {
-            throw ConfigError("could not switch 'current' to \(version) (errno \(errno))")
+            throw IntentError("could not switch 'current' to \(version) (errno \(errno))")
         }
     }
 }
@@ -60,9 +60,7 @@ public enum PackageTool {
         "bin/intentguard",
         "IntentScreen.app/Contents/MacOS/IntentScreen",
         "IntentScreen.app/Contents/Info.plist",
-        "Resources/config.default.json",
-        "Resources/emergency-off.sh",
-        "Resources/uninstall.sh",
+        "Resources/intentoff",
     ]
 
     static let manifestName = "manifest.json"
@@ -74,7 +72,7 @@ public enum PackageTool {
         let rootURL = URL(fileURLWithPath: root).resolvingSymlinksInPath().standardizedFileURL
         let prefix = rootURL.path.hasSuffix("/") ? rootURL.path : rootURL.path + "/"
         guard let en = FileManager.default.enumerator(at: rootURL, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey]) else {
-            throw ConfigError("cannot read package at \(root)")
+            throw IntentError("cannot read package at \(root)")
         }
         var out: [String] = []
         for case let url as URL in en {
@@ -82,7 +80,7 @@ public enum PackageTool {
             let full = url.standardizedFileURL.path
             guard full.hasPrefix(prefix) else { continue }
             let rel = String(full.dropFirst(prefix.count))
-            if vals.isSymbolicLink == true { throw ConfigError("package contains a symlink: \(rel)") }
+            if vals.isSymbolicLink == true { throw IntentError("package contains a symlink: \(rel)") }
             if vals.isDirectory == true { continue }
             if vals.isRegularFile == true, rel != manifestName, rel != signatureName { out.append(rel) }
         }
@@ -95,13 +93,13 @@ public enum PackageTool {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    public static func generateKeyPair() -> (privateKey: Data, publicKey: Data) {
-        let k = Curve25519.Signing.PrivateKey()
+    /// The signing key made from the owner's long password. The same password always gives the same key,
+    /// so there is no key file that could get lost or leak.
+    public static func keys(password: String) throws -> (privateKey: Data, publicKey: Data) {
+        guard password.unicodeScalars.count >= 40 else { throw IntentError("the signing password needs at least 40 characters") }
+        let seed = Data(SHA256.hash(data: Data(("intentmode-signing:" + password).utf8)))
+        let k = try Curve25519.Signing.PrivateKey(rawRepresentation: seed)
         return (k.rawRepresentation, k.publicKey.rawRepresentation)
-    }
-
-    public static func publicKey(fromPrivate priv: Data) throws -> Data {
-        try Curve25519.Signing.PrivateKey(rawRepresentation: priv).publicKey.rawRepresentation
     }
 
     /// Hashes every file and writes manifest.json + manifest.sig into the package folder.
@@ -109,7 +107,7 @@ public enum PackageTool {
         let key = try Curve25519.Signing.PrivateKey(rawRepresentation: privateKey)
         var files: [String: String] = [:]
         for rel in try listFiles(root) { files[rel] = try sha256(file: root + "/" + rel) }
-        for req in requiredFiles where files[req] == nil { throw ConfigError("package is missing \(req)") }
+        for req in requiredFiles where files[req] == nil { throw IntentError("package is missing \(req)") }
         let manifest = PackageManifest(version: version, changelog: changelog,
                                        created: ISO8601DateFormatter().string(from: Date()), files: files)
         let enc = JSONEncoder()
@@ -125,25 +123,25 @@ public enum PackageTool {
         let mData = try Data(contentsOf: URL(fileURLWithPath: root + "/" + manifestName))
         let sigText = try String(contentsOfFile: root + "/" + signatureName, encoding: .utf8)
         guard let sig = Data(base64Encoded: sigText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            throw ConfigError("manifest.sig is not valid base64")
+            throw IntentError("manifest.sig is not valid base64")
         }
         let pub = try Curve25519.Signing.PublicKey(rawRepresentation: publicKey)
         guard pub.isValidSignature(sig, for: mData) else {
-            throw ConfigError("signature check FAILED: this package was not signed with your key")
+            throw IntentError("signature check FAILED: this package was not signed with your key")
         }
         let manifest = try JSONDecoder().decode(PackageManifest.self, from: mData)
-        guard VersionCompare.parse(manifest.version) != nil else { throw ConfigError("bad version '\(manifest.version)'") }
+        guard VersionCompare.parse(manifest.version) != nil else { throw IntentError("bad version '\(manifest.version)'") }
         let present = try listFiles(root)
         let expected = manifest.files.keys.sorted()
         if present != expected {
             let extra = Set(present).subtracting(expected).sorted()
             let missing = Set(expected).subtracting(present).sorted()
-            throw ConfigError("package files differ from manifest. extra: \(extra) missing: \(missing)")
+            throw IntentError("package files differ from manifest. extra: \(extra) missing: \(missing)")
         }
         for (rel, hash) in manifest.files where try sha256(file: root + "/" + rel) != hash {
-            throw ConfigError("file was modified after signing: \(rel)")
+            throw IntentError("file was modified after signing: \(rel)")
         }
-        for req in requiredFiles where manifest.files[req] == nil { throw ConfigError("package is missing \(req)") }
+        for req in requiredFiles where manifest.files[req] == nil { throw IntentError("package is missing \(req)") }
         return manifest
     }
     #endif
@@ -151,7 +149,7 @@ public enum PackageTool {
     public static func loadKey(_ path: String) throws -> Data {
         let text = try String(contentsOfFile: path, encoding: .utf8)
         guard let d = Data(base64Encoded: text.trimmingCharacters(in: .whitespacesAndNewlines)), d.count == 32 else {
-            throw ConfigError("\(path) does not contain a valid key")
+            throw IntentError("\(path) does not contain a valid key")
         }
         return d
     }

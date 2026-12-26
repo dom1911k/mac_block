@@ -11,214 +11,34 @@ import Glibc
 
 public struct IPCRequest: Codable {
     public var cmd: String
-    public var mode: String?
-    public var intent: String?
-    public var reason: String?
-    public var path: String?
-    public var apply: Bool?
-    public var pid: Int32?
-    public var username: String?
+    public var door: String?
+    public var text: String?
+    public var place: String?
+    public var id: String?
+    public var user: String?
     public var password: String?
-    public var note: String?
-    public var noteId: String?
+    public var pid: Int32?
 
-    public init(cmd: String, mode: String? = nil, intent: String? = nil, reason: String? = nil,
-                path: String? = nil, apply: Bool? = nil, pid: Int32? = nil,
-                username: String? = nil, password: String? = nil, note: String? = nil, noteId: String? = nil) {
-        self.cmd = cmd; self.mode = mode; self.intent = intent; self.reason = reason
-        self.path = path; self.apply = apply; self.pid = pid
-        self.username = username; self.password = password
-        self.note = note; self.noteId = noteId
-    }
-}
-
-/// A loosening change waiting for its delay (config change or update).
-public struct PendingItem: Codable, Identifiable {
-    public var id: String
-    public var kind: String          // "config" or "update"
-    public var description: String
-    public var dueIn: Int
-    public init(id: String, kind: String, description: String, dueIn: Int) {
-        self.id = id; self.kind = kind; self.description = description; self.dueIn = dueIn
-    }
-}
-
-public struct NoteItem: Codable, Identifiable, Equatable {
-    public var id: String
-    public var text: String
-    public var created: Double
-    public init(id: String, text: String, created: Double) { self.id = id; self.text = text; self.created = created }
-}
-
-public struct ModeStatus: Codable, Identifiable {
-    public var id: String
-    public var name: String
-    public var description: String?
-    public var minutes: Int
-    public var dailyLimit: Int?
-    public var usedToday: Int
-    public var available: Bool
-    public var unavailableReason: String?
-    public var weeklyLimit: Int?
-    public var usedThisWeek: Int = 0
-    public var openWeb: Bool = false
-    public var intentMinWords: Int = 8
-    public var startDelaySeconds: Int = 0
-    public var escapeHatch: Bool = false
-    public var corner: Bool = false
-
-    public init(id: String, name: String, description: String?, minutes: Int, dailyLimit: Int?,
-                usedToday: Int, available: Bool, unavailableReason: String?) {
-        self.id = id; self.name = name; self.description = description; self.minutes = minutes
-        self.dailyLimit = dailyLimit; self.usedToday = usedToday; self.available = available
-        self.unavailableReason = unavailableReason
-    }
-}
-
-public struct DaemonStatus: Codable {
-    /// "locked", "session" or "learn"
-    public var state: String
-    public var modeId: String?
-    public var modeName: String?
-    public var intent: String?
-    /// Seconds since 1970 (for display only; the daemon keeps the real timer).
-    public var endsAt: Double?
-    public var remainingSeconds: Int?
-    public var warning: Bool
-    /// "available", "waiting", "ready", "used" or "unavailable"
-    public var extensionState: String
-    public var extensionReadyIn: Int?
-    public var extended: Bool
-    public var version: String
-    public var devBuild: Bool
-    public var modes: [ModeStatus]
-    public var intentMinWords: Int
-    public var extensionMinReasonWords: Int
-    public var extensionMinutes: Int
-    public var exempt: Bool
-    public var notice: String?
-    /// Set during a test install: when (seconds since 1970) it switches itself off.
-    public var testEndsAt: Double?
-    /// A start that is waiting out its start_delay_seconds.
-    public var pendingModeId: String?
-    public var pendingModeName: String?
-    public var pendingIntent: String?
-    public var pendingReadyIn: Int?
-    /// "Note for later" items, shown on the lock screen and in Research.
-    public var notes: [NoteItem] = []
-    /// Set while bedtime is active, e.g. "Bedtime until 06:00 — only Journal".
-    public var bedtimeNotice: String?
-    /// Seconds without input during a session, and when the session ends because of it.
-    public var idleSeconds: Int?
-    public var idleLimitSeconds: Int?
-    /// Open-session steps in progress: "challenge" (retype the string) or "waiting" (cooldown).
-    public var escapeStage: String?
-    public var escapeModeName: String?
-    public var escapeReason: String?
-    public var escapeChallenge: String?
-    public var escapeReadyIn: Int?
-    public var escapeReasonMinWords: Int = 25
-    /// True when the Chrome policy profile isn't installed (the filter is weaker without it).
-    public var chromePolicyMissing: Bool = false
-    /// Today at a glance.
-    public var todayMinutes: Int = 0
-    public var todaySessions: Int = 0
-    /// macOS reports a recommended software update (read from the system's own update check).
-    public var macUpdateAvailable: Bool = false
-    /// Lock-down (Phase 4).
-    public var lockdownActive: Bool = false
-    /// The one-time 24 h escape is still available.
-    public var lockdownEscapeAvailable: Bool = false
-    /// Seconds until a requested turn-off happens.
-    public var lockdownDisableIn: Int?
-    public var lockdownDisableHours: Double = 24
-    public var pending: [PendingItem] = []
-    public var macUpdateName: String?
-
-    public init(state: String, modeId: String? = nil, modeName: String? = nil, intent: String? = nil,
-                endsAt: Double? = nil, remainingSeconds: Int? = nil, warning: Bool = false,
-                extensionState: String = "unavailable", extensionReadyIn: Int? = nil, extended: Bool = false,
-                version: String, devBuild: Bool, modes: [ModeStatus], intentMinWords: Int,
-                extensionMinReasonWords: Int, extensionMinutes: Int, exempt: Bool, notice: String?) {
-        self.state = state; self.modeId = modeId; self.modeName = modeName; self.intent = intent
-        self.endsAt = endsAt; self.remainingSeconds = remainingSeconds; self.warning = warning
-        self.extensionState = extensionState; self.extensionReadyIn = extensionReadyIn; self.extended = extended
-        self.version = version; self.devBuild = devBuild; self.modes = modes; self.intentMinWords = intentMinWords
-        self.extensionMinReasonWords = extensionMinReasonWords; self.extensionMinutes = extensionMinutes
-        self.exempt = exempt; self.notice = notice
+    public init(_ cmd: String, door: String? = nil, text: String? = nil, place: String? = nil, id: String? = nil,
+                user: String? = nil, password: String? = nil, pid: Int32? = nil) {
+        self.cmd = cmd; self.door = door; self.text = text; self.place = place; self.id = id
+        self.user = user; self.password = password; self.pid = pid
     }
 }
 
 public struct IPCResponse: Codable {
     public var ok: Bool
-    public var error: String?
+    /// What went wrong, or a confirmation. In plain English, shown as it is.
     public var message: String?
-    public var status: DaemonStatus?
-    public var launch: [LaunchItem]?
-    public var lines: [String]?
-    /// Set when `start` has to wait: confirm with `start_confirm` after this many seconds.
-    public var waitSeconds: Int?
-    public var stats: WeekStats?
+    public var status: Status?
+    public var page: MyPage?
+    public var week: Week?
 
-    public init(ok: Bool, error: String? = nil, message: String? = nil, status: DaemonStatus? = nil,
-                launch: [LaunchItem]? = nil, lines: [String]? = nil) {
-        self.ok = ok; self.error = error; self.message = message; self.status = status
-        self.launch = launch; self.lines = lines
+    public init(ok: Bool = true, message: String? = nil, status: Status? = nil, page: MyPage? = nil, week: Week? = nil) {
+        self.ok = ok; self.message = message; self.status = status; self.page = page; self.week = week
     }
-
-    public static func fail(_ e: String) -> IPCResponse { IPCResponse(ok: false, error: e) }
-    public static func success(_ m: String? = nil) -> IPCResponse { IPCResponse(ok: true, message: m) }
-}
-
-public struct ModeUsage: Codable, Identifiable {
-    public var id: String
-    public var name: String
-    public var minutes: Int
-    public var sessions: Int
-    public init(id: String, name: String, minutes: Int, sessions: Int) {
-        self.id = id; self.name = name; self.minutes = minutes; self.sessions = sessions
-    }
-}
-
-public struct SessionSummary: Codable, Identifiable {
-    public var id: String { "\(started)-\(mode)" }
-    public var mode: String
-    public var modeName: String
-    public var minutes: Int
-    public var intent: String
-    public var started: Double
-    public var extended: Bool
-    public var endedEarly: Bool
-    public init(mode: String, modeName: String, minutes: Int, intent: String, started: Double, extended: Bool, endedEarly: Bool) {
-        self.mode = mode; self.modeName = modeName; self.minutes = minutes; self.intent = intent
-        self.started = started; self.extended = extended; self.endedEarly = endedEarly
-    }
-}
-
-/// Usage overview for one week (Monday 00:00 – now).
-public struct WeekStats: Codable {
-    public var weekStart: Double
-    public var totalMinutes: Int
-    public var sessionCount: Int
-    public var perMode: [ModeUsage]
-    public var perDayMinutes: [Int]        // Mon … Sun
-    public var openSessionsUsed: Int
-    public var openSessionsLimit: Int?
-    public var openRequestsCancelled: Int
-    public var extensions: Int
-    public var endedEarly: Int
-    public var longest: [SessionSummary]
-    public var sessions: [SessionSummary]  // newest first
-    public var lastWeekMinutes: Int
-    public init(weekStart: Double, totalMinutes: Int, sessionCount: Int, perMode: [ModeUsage], perDayMinutes: [Int],
-                openSessionsUsed: Int, openSessionsLimit: Int?, openRequestsCancelled: Int, extensions: Int,
-                endedEarly: Int, longest: [SessionSummary], sessions: [SessionSummary], lastWeekMinutes: Int) {
-        self.weekStart = weekStart; self.totalMinutes = totalMinutes; self.sessionCount = sessionCount
-        self.perMode = perMode; self.perDayMinutes = perDayMinutes; self.openSessionsUsed = openSessionsUsed
-        self.openSessionsLimit = openSessionsLimit; self.openRequestsCancelled = openRequestsCancelled
-        self.extensions = extensions; self.endedEarly = endedEarly; self.longest = longest
-        self.sessions = sessions; self.lastWeekMinutes = lastWeekMinutes
-    }
+    public static func fail(_ m: String) -> IPCResponse { IPCResponse(ok: false, message: m) }
+    public static func done(_ m: String? = nil) -> IPCResponse { IPCResponse(message: m) }
 }
 
 public struct SocketError: Error, CustomStringConvertible {
@@ -272,7 +92,7 @@ public enum UnixSocket {
         }
         guard r == 0 else {
             close(fd)
-            throw SocketError("Cannot reach the Intent Mode daemon (\(String(cString: strerror(errno)))). Is it running?")
+            throw SocketError("Intent Mode isn't answering yet (\(String(cString: strerror(errno)))).")
         }
         return fd
     }
