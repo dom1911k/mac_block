@@ -35,10 +35,12 @@ final class AppModel: ObservableObject {
     private var lastAnswer = Date.distantPast
     private var messageAt = Date()
     private var launched: String?
-    let started = Date()
+    private let started = Date()
 
     /// The daemon is away for a few seconds during an update. That's no reason to close an open visit.
     var state: String { answering || Date().timeIntervalSince(lastAnswer) < 15 ? status?.state ?? "locked" : "locked" }
+    /// No answer for over a minute, although the starter tries again every few seconds.
+    var isStuck: Bool { Date().timeIntervalSince(max(started, lastAnswer)) > 60 }
     var wifiIsOpen: Bool { (wifiUntil ?? .distantPast) > Date() }
 
     // MARK: the daemon

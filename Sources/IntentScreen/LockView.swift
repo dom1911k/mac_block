@@ -221,7 +221,7 @@ struct StartingView: View {
     var body: some View {
         VStack(spacing: 6) {
             Text("Intent Mode is starting…").font(.system(size: 14)).foregroundColor(Look.soft)
-            if Date().timeIntervalSince(model.started) > 60 {
+            if model.isStuck {
                 Text("This takes too long. Hold the power button to restart the Mac. If that doesn't help, start Recovery Mode, open Terminal and type:\nsh /Volumes/*/Users/Shared/intentoff")
                     .font(.system(size: 13)).foregroundColor(.white).multilineTextAlignment(.center)
             }

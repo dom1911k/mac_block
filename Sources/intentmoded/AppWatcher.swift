@@ -12,7 +12,7 @@ final class AppWatcher {
     private let q = DispatchQueue(label: "intentmode.apps")
     private var access: Access
     private var cache: [pid_t: Entry] = [:]
-    private var bundles: [String: (id: String, window: Bool)] = [:]
+    private var bundles: [String: (id: String, window: Bool, file: String)] = [:]
     /// Programs that were open once may stay, without internet, so that closing a door never costs any work.
     private var mayStay: [pid_t: UInt64] = [:]
     private var asked: [pid_t: (start: UInt64, at: Date)] = [:]
@@ -121,9 +121,15 @@ final class AppWatcher {
     }
 
     private func evaluate(pid: pid_t, start: UInt64) -> Entry {
-        guard let path = pidPath(pid), let bundle = outerBundle(path) else { return Entry(start: start, decision: .allow, bundle: "") }
+        guard let path = pidPath(pid), let bundle = outerBundle(path), let own = program(path) else {
+            return Entry(start: start, decision: .allow, bundle: "")
+        }
         let name = String((bundle as NSString).lastPathComponent.dropLast(4))
-        let info = bundleInfo(bundle), id = info.id.isEmpty ? name : info.id
+        // A program inside another one counts as the outer one, if it has a window at all.
+        let outer = bundleInfo(bundle)
+        if own != bundle && !bundleInfo(own).window { return Entry(start: start, decision: .allow, bundle: outer.id) }
+        // iPhone and iPad programs have nothing but another folder in the outer one.
+        let info = outer.id.isEmpty ? bundleInfo(own) : outer, id = info.id.isEmpty ? name : info.id
         func entry(_ d: Decision) -> Entry { Entry(start: start, decision: d, bundle: id) }
 
         if id == Paths.screenBundleID && bundle.hasPrefix(Paths.base + "/") { return entry(.screen) }
@@ -175,12 +181,23 @@ final class AppWatcher {
         return String(path[..<r.lowerBound]) + ".app"
     }
 
-    private func bundleInfo(_ bundle: String) -> (id: String, window: Bool) {
+    /// The program whose main file this is. Widgets, helpers and services run by themselves all the time,
+    /// also those of programs that aren't open, so they don't count.
+    private func program(_ path: String) -> String? {
+        guard let r = path.range(of: ".app/", options: .backwards) else { return nil }
+        let bundle = String(path[..<r.lowerBound]) + ".app"
+        let file = path[r.upperBound...].replacingOccurrences(of: "Contents/MacOS/", with: "", options: .anchored)
+        let main = bundleInfo(bundle).file
+        return file.contains("/") || (!main.isEmpty && main != file) ? nil : bundle
+    }
+
+    private func bundleInfo(_ bundle: String) -> (id: String, window: Bool, file: String) {
         if let known = bundles[bundle] { return known }
-        let plist = NSDictionary(contentsOfFile: bundle + "/Contents/Info.plist")
+        let plist = NSDictionary(contentsOfFile: bundle + "/Contents/Info.plist") ?? NSDictionary(contentsOfFile: bundle + "/Info.plist")
         // Written as true, 1 or "1", depending on the program.
         func on(_ key: String) -> Bool { (plist?[key] as? NSNumber)?.boolValue ?? (plist?[key] as? NSString)?.boolValue ?? false }
-        let info = (plist?["CFBundleIdentifier"] as? String ?? "", !on("LSUIElement") && !on("LSBackgroundOnly"))
+        let info = (id: plist?["CFBundleIdentifier"] as? String ?? "", window: !on("LSUIElement") && !on("LSBackgroundOnly"),
+                    file: plist?["CFBundleExecutable"] as? String ?? "")
         bundles[bundle] = info
         return info
     }

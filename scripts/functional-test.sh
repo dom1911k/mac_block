@@ -68,7 +68,8 @@ finish() {
   for f in daemon guard screen remove; do [ -f "$ART/$f.log" ] && { echo "== $f.log"; tail -n 60 "$ART/$f.log"; }; done
   echo
   echo "RESULT of $PART: $PASS passed, $FAIL failed$FAILED"
-  [ "$FAIL" = 0 ] && [ "${1:-}" != late ]; exit
+  # With a number, because a bare "exit" in here would give back whatever came before.
+  if [ "$FAIL" = 0 ] && [ "$PASS" -gt 0 ] && [ "${1:-}" != late ]; then exit 0; else exit 1; fi
 }
 trap finish EXIT
 # If something hangs, stop early enough to still see where.
@@ -102,7 +103,7 @@ yes "the job after the restart tidies up"       until_ok 40 grep -q "recovered b
 sleep 1; normal
 
 echo "== The 20-minute test (here 6 minutes)"
-sudo bash "$SETUP" root-test 6 || { echo "  ✗ it didn't start"; exit 1; }
+sudo bash "$SETUP" root-test 6 || { echo "  ✗ it didn't start"; FAIL=1; exit 1; }
 yes "the screen runs"                 until_ok 15 runs IntentScreen.app/Contents/MacOS/IntentScreen
 yes "locked"                          is "s['state']" locked
 yes "it says that it's a test"        is "s['testEndsIn'] > 200" True
@@ -114,7 +115,7 @@ yes "Stop the test"                   send stop_test
 until_ok 30 bash -c "! test -e '$BASE'"; sleep 2; normal
 
 echo "== Install"
-sudo bash "$SETUP" root-install || { echo "  ✗ it didn't start"; exit 1; }
+sudo bash "$SETUP" root-install || { echo "  ✗ it didn't start"; FAIL=1; exit 1; }
 yes "it starts with the Mac"          sudo launchctl print system/com.intentmode.daemon
 yes "the screen runs"                 until_ok 15 runs IntentScreen.app/Contents/MacOS/IntentScreen
 no  "installing twice is refused"     sudo bash "$SETUP" root-install
@@ -273,7 +274,7 @@ yes "Update available"                 is "s['updateVersion']" 9.9.9
 yes "one click, also during lock-down" send update_install
 yes "the new version runs"             until_ok 30 is "s['version']" 9.9.9
 yes "lock-down is still on"            is "s['lockdown']" True
-yes "it's trusted after a few seconds" until_ok 20 bash -c "sudo grep -q 'healthy' '$BASE/guard.log'"
+yes "it's trusted after a few seconds" until_ok 20 bash -c "sudo grep -q '9.9.9 is healthy' '$BASE/guard.log'"
 # A version that doesn't start.
 sudo mkdir -p "$BASE/versions/9.9.10/bin"
 printf '#!/bin/sh\nexit 1\n' | sudo tee "$BASE/versions/9.9.10/bin/intentmoded" >/dev/null; sudo chmod 755 "$BASE/versions/9.9.10/bin/intentmoded"

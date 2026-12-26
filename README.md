@@ -37,7 +37,8 @@ launchd ─▶ intentguard (root)          ├─ closes programs that aren't al
              if an update fails
 ```
 
-If the daemon stops, everything stays closed until it's back, which takes a few seconds.
+If the daemon stops, everything stays closed until it's back, which takes a few seconds. An update never replaces
+`intentguard`, so whatever an update breaks, the way back to the old version still works.
 
 | Folder | What |
 |---|---|

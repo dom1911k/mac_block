@@ -132,7 +132,8 @@ while true {
     childPid = 0
     glog("intentmoded (pid \(pid)) exited with status \(status)")
 
-    if let st = UpdateState.load(), let p = st.pending, !healthy {
+    // Only when it was the new version that ran. The old one also stops here, right after it has switched over.
+    if let st = UpdateState.load(), let p = pending, p == st.pending, !healthy {
         rollback(st, failed: p)
         shortRuns = 0
     } else {

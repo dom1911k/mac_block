@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Intent Mode intent screen (runs as the logged-in user). Relaunched whenever it crashes or is killed. -->
+<!-- What you see. Runs as the person at the Mac, and starts again whenever it stops. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
@@ -14,11 +14,7 @@
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
-	<dict>
-		<!-- An exempt account exits with 0 and is left alone; any crash or kill relaunches it. -->
-		<key>SuccessfulExit</key>
-		<false/>
-	</dict>
+	<true/>
 	<key>ThrottleInterval</key>
 	<integer>2</integer>
 	<key>ProcessType</key>
