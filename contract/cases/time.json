@@ -1,0 +1,71 @@
+[
+  {
+    "function": "dayOf",
+    "cases": [
+      { "name": "Berlin 00:30 belongs to the day before", "in": { "now": "2031-01-06T23:30:00Z", "tz": "Europe/Berlin" }, "out": "2031-01-06" },
+      { "name": "Berlin, exactly midnight, belongs to the day before", "in": { "now": "2031-01-06T23:00:00Z", "tz": "Europe/Berlin" }, "out": "2031-01-06" },
+      { "name": "Berlin 03:59 belongs to the day before", "in": { "now": "2031-01-07T02:59:00Z", "tz": "Europe/Berlin" }, "out": "2031-01-06" },
+      { "name": "Berlin 04:00 is a new day", "in": { "now": "2031-01-07T03:00:00Z", "tz": "Europe/Berlin" }, "out": "2031-01-07" },
+      { "name": "Berlin 23:59", "in": { "now": "2031-01-07T22:59:00Z", "tz": "Europe/Berlin" }, "out": "2031-01-07" },
+      { "name": "Tokyo 00:30 belongs to the day before", "in": { "now": "2031-01-06T15:30:00Z", "tz": "Asia/Tokyo" }, "out": "2031-01-06" },
+      { "name": "Tokyo 03:59 belongs to the day before", "in": { "now": "2031-01-06T18:59:00Z", "tz": "Asia/Tokyo" }, "out": "2031-01-06" },
+      { "name": "Tokyo 04:00 is a new day", "in": { "now": "2031-01-06T19:00:00Z", "tz": "Asia/Tokyo" }, "out": "2031-01-07" },
+      { "name": "Tokyo 23:59", "in": { "now": "2031-01-07T14:59:00Z", "tz": "Asia/Tokyo" }, "out": "2031-01-07" },
+      { "name": "Spring change, 00:30", "in": { "now": "2031-03-29T23:30:00Z", "tz": "Europe/Berlin" }, "out": "2031-03-29" },
+      { "name": "Spring change, 03:59 summer time", "in": { "now": "2031-03-30T01:59:00Z", "tz": "Europe/Berlin" }, "out": "2031-03-29" },
+      { "name": "Spring change, 04:00 summer time", "in": { "now": "2031-03-30T02:00:00Z", "tz": "Europe/Berlin" }, "out": "2031-03-30" },
+      { "name": "Spring change, 23:59", "in": { "now": "2031-03-30T21:59:00Z", "tz": "Europe/Berlin" }, "out": "2031-03-30" },
+      { "name": "Autumn change, 00:30", "in": { "now": "2031-10-25T22:30:00Z", "tz": "Europe/Berlin" }, "out": "2031-10-25" },
+      { "name": "Autumn change, 02:30 the second time", "in": { "now": "2031-10-26T01:30:00Z", "tz": "Europe/Berlin" }, "out": "2031-10-25" },
+      { "name": "Autumn change, 03:59 winter time", "in": { "now": "2031-10-26T02:59:00Z", "tz": "Europe/Berlin" }, "out": "2031-10-25" },
+      { "name": "Autumn change, 04:00 winter time", "in": { "now": "2031-10-26T03:00:00Z", "tz": "Europe/Berlin" }, "out": "2031-10-26" },
+      { "name": "Autumn change, 23:59", "in": { "now": "2031-10-26T22:59:00Z", "tz": "Europe/Berlin" }, "out": "2031-10-26" }
+    ]
+  },
+  {
+    "function": "dayStart",
+    "cases": [
+      { "name": "Winter day in Berlin", "in": { "date": "2031-01-07", "tz": "Europe/Berlin" }, "out": "2031-01-07T03:00:00Z" },
+      { "name": "Tokyo", "in": { "date": "2031-01-07", "tz": "Asia/Tokyo" }, "out": "2031-01-06T19:00:00Z" },
+      { "name": "The day of the spring change begins in summer time", "in": { "date": "2031-03-30", "tz": "Europe/Berlin" }, "out": "2031-03-30T02:00:00Z" },
+      { "name": "The day of the autumn change begins in winter time", "in": { "date": "2031-10-26", "tz": "Europe/Berlin" }, "out": "2031-10-26T03:00:00Z" }
+    ]
+  },
+  {
+    "function": "localTime",
+    "cases": [
+      { "name": "A time the spring change skips is taken right after the gap", "in": { "date": "2031-03-30", "time": "02:30", "tz": "Europe/Berlin" }, "out": "2031-03-30T01:30:00Z" },
+      { "name": "An ordinary evening", "in": { "date": "2031-07-01", "time": "17:00", "tz": "Europe/Berlin" }, "out": "2031-07-01T15:00:00Z" }
+    ]
+  },
+  {
+    "function": "currentDay",
+    "cases": [
+      { "name": "The first day ever", "in": { "own": null, "phone": null, "tz": "Europe/Berlin", "now": "2031-01-07T09:00:00Z" }, "out": { "date": "2031-01-07", "began_at": "2031-01-07T03:00:00Z" } },
+      { "name": "The same day goes on until 03:59", "in": { "own": { "date": "2031-01-06", "began_at": "2031-01-06T03:00:00Z" }, "phone": null, "tz": "Europe/Berlin", "now": "2031-01-07T02:59:59Z" }, "out": { "date": "2031-01-06", "began_at": "2031-01-06T03:00:00Z" } },
+      { "name": "A new day at 04:00", "in": { "own": { "date": "2031-01-06", "began_at": "2031-01-06T03:00:00Z" }, "phone": null, "tz": "Europe/Berlin", "now": "2031-01-07T03:00:00Z" }, "out": { "date": "2031-01-07", "began_at": "2031-01-07T03:00:00Z" } },
+      { "name": "The short day of the spring change has 23 hours", "in": { "own": { "date": "2031-03-29", "began_at": "2031-03-29T03:00:00Z" }, "phone": null, "tz": "Europe/Berlin", "now": "2031-03-30T02:00:00Z" }, "out": { "date": "2031-03-30", "began_at": "2031-03-30T02:00:00Z" } },
+      { "name": "The long day of the autumn change has 25 hours", "in": { "own": { "date": "2031-10-25", "began_at": "2031-10-25T02:00:00Z" }, "phone": null, "tz": "Europe/Berlin", "now": "2031-10-26T02:59:59Z" }, "out": { "date": "2031-10-25", "began_at": "2031-10-25T02:00:00Z" } },
+      { "name": "Tokyo to Berlin: the date would go back, the day doesn't", "in": { "own": { "date": "2031-01-07", "began_at": "2031-01-06T19:00:00Z" }, "phone": null, "tz": "Europe/Berlin", "now": "2031-01-07T01:00:00Z" }, "out": { "date": "2031-01-07", "began_at": "2031-01-06T19:00:00Z" } },
+      { "name": "Berlin to Tokyo: the next day waits until 20 hours are over", "in": { "own": { "date": "2031-01-06", "began_at": "2031-01-06T03:00:00Z" }, "phone": null, "tz": "Asia/Tokyo", "now": "2031-01-06T22:59:59Z" }, "out": { "date": "2031-01-06", "began_at": "2031-01-06T03:00:00Z" } },
+      { "name": "Berlin to Tokyo: 20 hours later it's a new day", "in": { "own": { "date": "2031-01-06", "began_at": "2031-01-06T03:00:00Z" }, "phone": null, "tz": "Asia/Tokyo", "now": "2031-01-06T23:00:00Z" }, "out": { "date": "2031-01-07", "began_at": "2031-01-06T23:00:00Z" } },
+      { "name": "Switching to a time zone far east gives no second day", "in": { "own": { "date": "2031-01-07", "began_at": "2031-01-07T03:00:00Z" }, "phone": null, "tz": "Pacific/Kiritimati", "now": "2031-01-07T14:30:00Z" }, "out": { "date": "2031-01-07", "began_at": "2031-01-07T03:00:00Z" } },
+      { "name": "From the far east to the far west: more than 20 hours later the date would still go back", "in": { "own": { "date": "2031-01-08", "began_at": "2031-01-07T14:00:00Z" }, "phone": null, "tz": "Pacific/Honolulu", "now": "2031-01-08T11:00:00Z" }, "out": { "date": "2031-01-08", "began_at": "2031-01-07T14:00:00Z" } },
+      { "name": "A computer follows the phone's day", "in": { "own": { "date": "2031-01-06", "began_at": "2031-01-06T03:00:00Z" }, "phone": { "date": "2031-01-07", "began_at": "2031-01-06T19:00:00Z" }, "tz": "Asia/Tokyo", "now": "2031-01-06T20:00:00Z" }, "out": { "date": "2031-01-07", "began_at": "2031-01-06T19:00:00Z" } },
+      { "name": "An old phone file doesn't take a computer back", "in": { "own": { "date": "2031-01-07", "began_at": "2031-01-07T03:00:00Z" }, "phone": { "date": "2031-01-05", "began_at": "2031-01-05T03:00:00Z" }, "tz": "Europe/Berlin", "now": "2031-01-07T10:00:00Z" }, "out": { "date": "2031-01-07", "began_at": "2031-01-07T03:00:00Z" } },
+      { "name": "A computer finds the new day while the phone is off", "in": { "own": { "date": "2031-01-06", "began_at": "2031-01-06T03:00:00Z" }, "phone": { "date": "2031-01-06", "began_at": "2031-01-06T03:00:00Z" }, "tz": "Europe/Berlin", "now": "2031-01-07T08:00:00Z" }, "out": { "date": "2031-01-07", "began_at": "2031-01-07T03:00:00Z" } },
+      { "name": "A day from a clock that was a year ahead is taken back", "in": { "own": { "date": "2032-01-07", "began_at": "2032-01-07T03:00:00Z" }, "phone": null, "tz": "Europe/Berlin", "now": "2031-01-07T10:00:00Z" }, "out": { "date": "2031-01-07", "began_at": "2031-01-07T03:00:00Z" } }
+    ]
+  },
+  {
+    "function": "trustedNow",
+    "cases": [
+      { "name": "Nothing known yet: the device's clock", "in": { "anchor": null, "elapsed_s": 50, "boot": "a", "device_clock": "2031-01-07T10:00:00Z" }, "out": "2031-01-07T10:00:00Z" },
+      { "name": "Time goes on from Google's time", "in": { "anchor": { "time": "2031-01-07T10:00:00Z", "elapsed_s": 100, "boot": "a" }, "elapsed_s": 700, "boot": "a", "device_clock": "2031-01-07T10:10:00Z" }, "out": "2031-01-07T10:10:00Z" },
+      { "name": "Setting the clock a day ahead does nothing", "in": { "anchor": { "time": "2031-01-07T10:00:00Z", "elapsed_s": 100, "boot": "a" }, "elapsed_s": 700, "boot": "a", "device_clock": "2031-01-08T10:10:00Z" }, "out": "2031-01-07T10:10:00Z" },
+      { "name": "Setting the clock back does nothing", "in": { "anchor": { "time": "2031-01-07T10:00:00Z", "elapsed_s": 100, "boot": "a" }, "elapsed_s": 700, "boot": "a", "device_clock": "2031-01-01T00:00:00Z" }, "out": "2031-01-07T10:10:00Z" },
+      { "name": "After a restart the device's clock counts", "in": { "anchor": { "time": "2031-01-07T10:00:00Z", "elapsed_s": 100, "boot": "a" }, "elapsed_s": 5, "boot": "b", "device_clock": "2031-01-07T11:00:00Z" }, "out": "2031-01-07T11:00:00Z" },
+      { "name": "After a restart it's never earlier than before", "in": { "anchor": { "time": "2031-01-07T10:00:00Z", "elapsed_s": 100, "boot": "a" }, "elapsed_s": 5, "boot": "b", "device_clock": "2031-01-02T00:00:00Z" }, "out": "2031-01-07T10:00:00Z" }
+    ]
+  }
+]

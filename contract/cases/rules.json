@@ -1,0 +1,55 @@
+[
+  {
+    "function": "wantedRules",
+    "cases": [
+      { "name": "No policy yet: the numbers of this version", "in": { "policy": null }, "out": { "wanted": { "aimless_min": 20 }, "log": [] } },
+      { "name": "A setting inside its limit", "in": { "policy": { "version": 1, "rules": { "aimless_min": 30, "last_start": "21:00" } } }, "out": { "wanted": { "aimless_min": 30, "last_start": "21:00" }, "log": [] } },
+      {
+        "name": "Every hard limit of section 4",
+        "in": { "policy": { "version": 1, "rules": { "aimless_min": 61, "marketplaces_min": 46, "chess_min": 121, "claude_min": 361, "last_start": "23:31", "sit_min": 4, "visit_phone_min": 16, "visit_computer_min": 46, "loosening_h": 23 } } },
+        "out": {
+          "wanted": { "aimless_min": 60, "marketplaces_min": 45, "chess_min": 120, "claude_min": 360, "last_start": "23:30", "sit_min": 5, "visit_phone_min": 15, "visit_computer_min": 45, "loosening_h": 24 },
+          "log": [
+            { "field": "aimless_min", "why": "hard_limit" }, { "field": "marketplaces_min", "why": "hard_limit" }, { "field": "chess_min", "why": "hard_limit" },
+            { "field": "claude_min", "why": "hard_limit" }, { "field": "last_start", "why": "hard_limit" }, { "field": "sit_min", "why": "hard_limit" },
+            { "field": "visit_phone_min", "why": "hard_limit" }, { "field": "visit_computer_min", "why": "hard_limit" }, { "field": "loosening_h", "why": "hard_limit" }
+          ]
+        }
+      },
+      {
+        "name": "Exactly the hard limit is fine",
+        "in": { "policy": { "version": 1, "rules": { "aimless_min": 60, "marketplaces_min": 45, "chess_min": 120, "claude_min": 360, "last_start": "23:30", "sit_min": 5, "visit_phone_min": 15, "visit_computer_min": 45, "loosening_h": 24 } } },
+        "out": { "wanted": { "aimless_min": 60, "last_start": "23:30", "sit_min": 5 }, "log": [] }
+      },
+      { "name": "A last start after midnight is later than 23:30", "in": { "policy": { "version": 1, "rules": { "last_start": "00:15" } } }, "out": { "wanted": { "last_start": "23:30" }, "log": [{ "field": "last_start", "why": "hard_limit" }] } },
+      { "name": "An unknown setting is ignored and logged", "in": { "policy": { "version": 1, "rules": { "free_day": true } } }, "out": { "wanted": { "aimless_min": 20 }, "log": [{ "field": "free_day", "why": "unknown" }] } },
+      { "name": "A number that only an update may change is ignored and logged", "in": { "policy": { "version": 1, "rules": { "urgent_waits_s": [0], "door_opens": ["urgent:aimless"], "guarding": false } } }, "out": { "wanted": { "urgent_waits_s": [0, 0, 0, 30], "guarding": true }, "log": [{ "field": "urgent_waits_s", "why": "not_shared" }, { "field": "door_opens", "why": "not_shared" }, { "field": "guarding", "why": "not_shared" }] } },
+      { "name": "Nonsense is ignored and logged", "in": { "policy": { "version": 1, "rules": { "aimless_min": "lots", "chess_min": -5, "last_start": "25:00", "closed": "all" } } }, "out": { "wanted": { "aimless_min": 20, "chess_min": 60, "last_start": "22:30", "closed": [] }, "log": [{ "field": "aimless_min", "why": "bad_value" }, { "field": "chess_min", "why": "bad_value" }, { "field": "last_start", "why": "bad_value" }, { "field": "closed", "why": "bad_value" }] } }
+    ]
+  },
+  {
+    "function": "applyRules",
+    "base": { "active": {}, "pending": [], "waits": true, "now": "2031-01-07T10:00:00Z" },
+    "cases": [
+      { "name": "Stricter applies at once", "in": { "wanted": { "aimless_min": 10, "last_start": "21:00", "sit_min": 15 } }, "out": { "active": { "aimless_min": 10, "last_start": "21:00", "sit_min": 15 }, "pending": [] } },
+      { "name": "Looser waits from now", "in": { "wanted": { "aimless_min": 30 } }, "out": { "active": { "aimless_min": 20 }, "pending": [{ "field": "aimless_min", "value": 30, "since": "2031-01-07T10:00:00Z" }] } },
+      { "name": "One second before 24 hours it still waits", "in": { "wanted": { "aimless_min": 30 }, "pending": [{ "field": "aimless_min", "value": 30, "since": "2031-01-06T10:00:01Z" }] }, "out": { "active": { "aimless_min": 20 }, "pending": [{ "field": "aimless_min", "value": 30, "since": "2031-01-06T10:00:01Z" }] } },
+      { "name": "After 24 hours it applies", "in": { "wanted": { "aimless_min": 30 }, "pending": [{ "field": "aimless_min", "value": 30, "since": "2031-01-06T10:00:00Z" }] }, "out": { "active": { "aimless_min": 30 }, "pending": [] } },
+      { "name": "A different wish starts a new wait", "in": { "wanted": { "aimless_min": 40 }, "pending": [{ "field": "aimless_min", "value": 30, "since": "2031-01-06T10:00:00Z" }] }, "out": { "active": { "aimless_min": 20 }, "pending": [{ "field": "aimless_min", "value": 40, "since": "2031-01-07T10:00:00Z" }] } },
+      { "name": "A wish that is taken back is dropped", "in": { "wanted": {}, "pending": [{ "field": "aimless_min", "value": 30, "since": "2031-01-06T12:00:00Z" }] }, "out": { "active": { "aimless_min": 20 }, "pending": [] } },
+      { "name": "One change can apply while another waits", "in": { "wanted": { "aimless_min": 10, "chess_min": 90 } }, "out": { "active": { "aimless_min": 10, "chess_min": 60 }, "pending": [{ "field": "chess_min", "value": 90, "since": "2031-01-07T10:00:00Z" }] } },
+      { "name": "A longer delay of 48 hours has to be waited out itself", "in": { "active": { "loosening_h": 48 }, "wanted": { "loosening_h": 24 }, "pending": [{ "field": "loosening_h", "value": 24, "since": "2031-01-06T09:00:00Z" }] }, "out": { "active": { "loosening_h": 48 }, "pending": [{ "field": "loosening_h", "value": 24, "since": "2031-01-06T09:00:00Z" }] } },
+      { "name": "Closing a place is instant, opening one waits", "in": { "active": { "closed": ["aimless:video.example"] }, "wanted": { "closed": ["shopping:shop.example"] } }, "out": { "active": { "closed": ["aimless:video.example", "shopping:shop.example"] }, "pending": [{ "field": "closed", "value": "aimless:video.example", "since": "2031-01-07T10:00:00Z" }] } },
+      { "name": "A site joins a door after 24 hours", "in": { "wanted": { "door_places": ["mail:post.example"] } }, "out": { "active": { "door_places": [] }, "pending": [{ "field": "door_places", "value": "mail:post.example", "since": "2031-01-07T10:00:00Z" }] } },
+      { "name": "A site leaves a door at once", "in": { "active": { "door_places": ["mail:post.example"] }, "wanted": {} }, "out": { "active": { "door_places": [] }, "pending": [] } },
+      { "name": "Guard to Observe is looser and waits", "in": { "wanted": { "guarding": false } }, "out": { "active": { "guarding": true }, "pending": [{ "field": "guarding", "value": false, "since": "2031-01-07T10:00:00Z" }] } },
+      { "name": "Observe to Guard is instant", "in": { "active": { "guarding": false }, "wanted": { "guarding": true } }, "out": { "active": { "guarding": true }, "pending": [] } },
+      { "name": "An update with shorter waits counts as looser", "in": { "active": { "visit_waits_s": [10, 10, 60, 600] }, "wanted": { "visit_waits_s": [10, 10, 60, 300] } }, "out": { "active": { "visit_waits_s": [10, 10, 60, 600] }, "pending": [{ "field": "visit_waits_s", "value": [10, 10, 60, 300], "since": "2031-01-07T10:00:00Z" }] } },
+      { "name": "An update with longer waits applies at once", "in": { "active": { "visit_waits_s": [10, 10] }, "wanted": { "visit_waits_s": [10, 60] } }, "out": { "active": { "visit_waits_s": [10, 60] }, "pending": [] } },
+      { "name": "An update that lets a door open more has to wait", "in": { "active": { "door_opens": ["urgent:web"] }, "wanted": { "door_opens": ["urgent:chess", "urgent:web"] } }, "out": { "active": { "door_opens": ["urgent:web"] }, "pending": [{ "field": "door_opens", "value": "urgent:chess", "since": "2031-01-07T10:00:00Z" }] } },
+      { "name": "Moving the reselling day always waits", "in": { "wanted": { "reselling_weekday": 6 } }, "out": { "active": { "reselling_weekday": 7 }, "pending": [{ "field": "reselling_weekday", "value": 6, "since": "2031-01-07T10:00:00Z" }] } },
+      { "name": "A reinstalled guard doesn't skip the wait", "in": { "active": null, "wanted": { "aimless_min": 40 } }, "out": { "active": { "aimless_min": 20 }, "pending": [{ "field": "aimless_min", "value": 40, "since": "2031-01-07T10:00:00Z" }] } },
+      { "name": "Where the wait is switched off, looser applies at once", "in": { "waits": false, "wanted": { "aimless_min": 30 } }, "out": { "active": { "aimless_min": 30 }, "pending": [] } }
+    ]
+  }
+]

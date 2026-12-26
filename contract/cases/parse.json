@@ -1,0 +1,19 @@
+[
+  { "name": "Unknown fields are left out", "device": "phone", "set": { "mood": "good" }, "ok": true },
+  { "name": "A newer contract is still read", "device": "mac", "set": { "contract": 2 }, "ok": true },
+  { "name": "A session of an unknown kind is left out", "device": "pc", "set": { "sessions": [{ "id": "z", "kind": "gardening", "day": 7 }] }, "ok": true },
+  { "name": "Another app's file", "device": "pc", "set": { "app": "something-else" }, "ok": false },
+  { "name": "Another device's file under this name", "device": "pc", "set": { "device": "mac" }, "ok": false },
+  { "name": "A number that isn't whole", "device": "pc", "set": { "seq": 1.5 }, "ok": false },
+  { "name": "A number too big to count on from", "device": "pc", "set": { "seq": 1000000000001 }, "ok": false },
+  { "name": "A time in the wrong form", "device": "pc", "set": { "written_at": "yesterday" }, "ok": false },
+  { "name": "A date that doesn't exist", "device": "phone", "set": { "day": { "date": "2031-13-40", "began_at": "2031-01-07T03:00:00Z" } }, "ok": false },
+  { "name": "A time zone that doesn't exist", "device": "phone", "set": { "tz": "Moon/Base" }, "ok": false },
+  { "name": "Without sessions", "device": "mac", "set": { "sessions": null }, "ok": false },
+  { "name": "Negative minutes", "device": "pc", "set": { "sessions": [{ "id": "z", "kind": "aimless", "day": "2031-01-07", "state": "ended", "granted_s": 0, "used_s": -60, "beat_at": "2031-01-07T10:00:00Z" }] }, "ok": false },
+  { "name": "An unknown state", "device": "pc", "set": { "sessions": [{ "id": "z", "kind": "aimless", "day": "2031-01-07", "state": "paused", "granted_s": 0, "used_s": 0, "beat_at": "2031-01-07T10:00:00Z" }] }, "ok": false },
+  { "name": "A plan without a device", "device": "mac", "set": { "plans": [{ "id": "p", "created_at": "2031-01-07T10:00:00Z", "purpose": "x", "date": "2031-01-09", "start": "15:00", "minutes": 60 }] }, "ok": false },
+  { "name": "A missing file without its day", "device": "mac", "set": { "missing": [{ "device": "pc", "seq": 5 }] }, "ok": false },
+  { "name": "A missing file of an unknown device", "device": "mac", "set": { "missing": [{ "device": "watch", "seq": 5, "day": "2031-01-07" }] }, "ok": false },
+  { "name": "Rules that aren't rules", "device": "phone", "set": { "policy": { "version": 1, "rules": [] } }, "ok": false }
+]

@@ -1,0 +1,33 @@
+{
+  "app": "kekkai-sync",
+  "contract": 1,
+  "device": "pc",
+  "seq": 1925579171,
+  "written_at": "2031-01-07T19:06:11Z",
+  "guard_version": "0.2.31",
+  "policy_seen": 7,
+  "seen": {
+    "mac": 1925570400,
+    "phone": 1925579100
+  },
+  "sessions": [
+    {
+      "id": "pc-7f3a",
+      "day": "2031-01-07",
+      "kind": "aimless",
+      "state": "open",
+      "claimed_at": "2031-01-07T19:04:05Z",
+      "started_at": "2031-01-07T19:04:11Z",
+      "place": "forum.example",
+      "granted_s": 1120,
+      "used_s": 95,
+      "beat_at": "2031-01-07T19:06:11Z"
+    }
+  ],
+  "plans": [],
+  "notes": [],
+  "notes_done": [
+    "phone-n1"
+  ],
+  "missing": []
+}

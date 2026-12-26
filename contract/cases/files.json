@@ -1,0 +1,120 @@
+[
+  {
+    "function": "accept",
+    "about": "The last good copy of another device's file",
+    "base": {},
+    "cases": [
+      {"name": "The first copy", "in": {"copy": null, "incoming": {"device": "mac", "seq": 5, "sessions": [{"id": "a", "kind": "aimless", "used_s": 60}]}}, "out": {"seq": 5, "sessions": [{"id": "a", "used_s": 60}]}},
+      {"name": "A newer one replaces it", "in": {"copy": {"device": "mac", "seq": 5}, "incoming": {"device": "mac", "seq": 6, "sessions": [{"id": "a", "kind": "aimless", "used_s": 60}]}}, "out": {"seq": 6, "sessions": [{"id": "a", "used_s": 60}]}},
+      {"name": "Deleted or unreadable: the copy stays", "in": {"copy": {"device": "mac", "seq": 5, "sessions": [{"id": "a", "kind": "aimless", "used_s": 60}]}, "incoming": null}, "out": {"seq": 5, "sessions": [{"id": "a", "used_s": 60}]}},
+      {"name": "An older one is ignored", "in": {"copy": {"device": "mac", "seq": 5, "sessions": [{"id": "a", "kind": "aimless", "used_s": 60}]}, "incoming": {"device": "mac", "seq": 4}}, "out": {"seq": 5, "sessions": [{"id": "a", "used_s": 60}]}},
+      {"name": "Changed by hand without a new number: ignored", "in": {"copy": {"device": "mac", "seq": 5, "sessions": [{"id": "a", "kind": "aimless", "used_s": 60}]}, "incoming": {"device": "mac", "seq": 5, "sessions": [{"id": "a", "kind": "aimless", "used_s": 0}, {"id": "b", "kind": "aimless", "used_s": 5}]}}, "out": {"seq": 5, "sessions": [{"id": "a", "used_s": 60}]}},
+      {"name": "Changed by hand with a new number: minutes never shrink", "in": {"copy": {"device": "mac", "seq": 5, "sessions": [{"id": "a", "kind": "aimless", "used_s": 60}]}, "incoming": {"device": "mac", "seq": 6, "sessions": [{"id": "a", "kind": "mail", "used_s": 10, "state": "cancelled", "day": "2031-01-05"}]}}, "out": {"seq": 6, "sessions": [{"id": "a", "used_s": 60, "state": "ended", "day": "2031-01-07", "kind": "aimless"}]}},
+      {"name": "A session that is missing in the new file stays", "in": {"copy": {"device": "mac", "seq": 5, "sessions": [{"id": "a", "kind": "aimless", "used_s": 60}]}, "incoming": {"device": "mac", "seq": 6, "sessions": [{"id": "b", "kind": "aimless", "used_s": 30}]}}, "out": {"seq": 6, "sessions": [{"id": "a", "used_s": 60}, {"id": "b", "used_s": 30}]}},
+      {"name": "A device that returns corrects its number upwards", "in": {"copy": {"device": "mac", "seq": 5, "sessions": [{"id": "a", "kind": "aimless", "state": "open", "used_s": 60}]}, "incoming": {"device": "mac", "seq": 6, "sessions": [{"id": "a", "kind": "aimless", "state": "ended", "used_s": 95}]}}, "out": {"sessions": [{"id": "a", "used_s": 95, "state": "ended"}]}}
+    ]
+  },
+  {
+    "function": "nextSeq",
+    "about": "The number of the next upload",
+    "base": {},
+    "cases": [
+      {"name": "Google's time counts, not the device's clock", "in": {"last": 0, "seen": [], "google_time": "2031-01-07T10:00:00Z", "device_clock": "2040-01-01T00:00:00Z"}, "out": 1925546400},
+      {"name": "Always higher than the last one", "in": {"last": 1925546900, "seen": [], "google_time": "2031-01-07T10:00:00Z", "device_clock": "2031-01-07T10:00:00Z"}, "out": 1925546901},
+      {"name": "Also higher than what the others have seen", "in": {"last": 0, "seen": [2208988800, 12], "google_time": "2031-01-07T10:00:00Z", "device_clock": "2031-01-07T10:00:00Z"}, "out": 2208988801},
+      {"name": "Without Google's time it just counts on", "in": {"last": 77, "seen": [], "google_time": null, "device_clock": "2040-01-01T00:00:00Z"}, "out": 78},
+      {"name": "Without Google's time, after a reinstall, it counts on from what others have seen", "in": {"last": 0, "seen": [900], "google_time": null, "device_clock": "2040-01-01T00:00:00Z"}, "out": 901},
+      {"name": "Only when nothing at all is known, the device's clock", "in": {"last": 0, "seen": [], "google_time": null, "device_clock": "2031-01-07T10:00:00Z"}, "out": 1925546400},
+      {"name": "A device clock from 1970 is no problem", "in": {"last": 50, "seen": [60], "google_time": null, "device_clock": "1970-01-01T00:00:10Z"}, "out": 61}
+    ]
+  },
+  {
+    "function": "restore",
+    "about": "What a device goes on with after a fresh install, or when sync is set up",
+    "base": {"device": "phone", "sync": true, "local": null, "today": "2031-01-07", "now": "2031-01-07T10:00:00Z", "guard_version": "1.0.0"},
+    "cases": [
+      {"name": "Its own file is there: everything comes back", "in": {"drive": {"phone": {"seq": 9, "sessions": [{"id": "a", "kind": "aimless", "used_s": 600}]}, "mac": {"seen": {"phone": 9}}}}, "out": {"seq": 9, "sessions": [{"id": "a", "used_s": 600}], "lost_day": null}},
+      {"name": "The very first start, with other devices already there", "in": {"drive": {"mac": {}, "pc": {}}}, "out": {"device": "phone", "seq": 0, "sessions": [], "lost_day": null}},
+      {"name": "The very first start of the very first device", "in": {"drive": {}}, "out": {"device": "phone", "seq": 0, "sessions": [], "lost_day": null}},
+      {"name": "Sync isn't set up: nothing to wait for, nothing is lost", "in": {"sync": false, "drive": null}, "out": {"device": "phone", "seq": 0, "sessions": [], "lost_day": null}},
+      {"name": "No connection yet: the meters stay closed, but nothing counts as deleted", "in": {"drive": null}, "out": {"device": "phone", "seq": 0, "sessions": [], "lost_day": "2031-01-07"}},
+      {"name": "The first contact after that, on a first install: the meters open", "in": {"drive": {"mac": {}}, "local": {"device": "phone", "seq": 0, "lost_day": "2031-01-07", "sessions": [{"id": "e", "kind": "urgent"}]}}, "out": {"seq": 0, "sessions": [{"id": "e"}], "lost_day": null}},
+      {"name": "What was opened before the connection is added", "in": {"drive": {"phone": {"seq": 9, "sessions": [{"id": "a", "kind": "aimless", "used_s": 600}]}}, "local": {"device": "phone", "seq": 0, "lost_day": "2031-01-07", "sessions": [{"id": "e", "kind": "urgent", "used_s": 30}]}}, "out": {"seq": 9, "sessions": [{"id": "a", "used_s": 600}, {"id": "e", "used_s": 30}], "lost_day": null}},
+      {"name": "Sync is set up on a device already in use: its minutes, sits and notes stay, the meters stay open", "in": {"drive": {"mac": {}}, "local": {"device": "phone", "seq": 0, "sessions": [{"id": "a", "kind": "aimless", "used_s": 600}], "sits": [{"id": "s", "day": "2031-01-07", "counts_at": "2031-01-07T17:30:00Z", "evening": true}], "notes": [{"id": "n", "written_at": "2031-01-07T09:00:00Z", "text": "return the book"}]}}, "out": {"seq": 0, "sessions": [{"id": "a", "used_s": 600}], "sits": [{"id": "s"}], "notes": [{"id": "n"}], "lost_day": null}},
+      {"name": "Set up again later: both histories count", "in": {"drive": {"phone": {"seq": 9, "sessions": [{"id": "a", "kind": "aimless", "used_s": 600}], "sits": [{"id": "s", "day": "2031-01-06", "counts_at": "2031-01-06T17:30:00Z", "evening": true}], "notes": [{"id": "n", "written_at": "2031-01-07T09:00:00Z", "text": "return the book"}], "plans": [{"id": "p", "created_at": "2031-01-05T09:00:00Z", "purpose": "book the summer trip", "date": "2031-01-08", "start": "15:00", "minutes": 60, "device": "mac"}], "notes_done": ["k"]}}, "local": {"device": "phone", "seq": 0, "sessions": [{"id": "b", "kind": "aimless", "used_s": 60}], "sits": [{"id": "t", "day": "2031-01-07", "counts_at": "2031-01-07T17:30:00Z", "evening": true}], "notes": [{"id": "m", "written_at": "2031-01-07T09:00:00Z", "text": "return the book"}], "plans": [{"id": "q", "created_at": "2031-01-05T09:00:00Z", "purpose": "book the summer trip", "date": "2031-01-09", "start": "15:00", "minutes": 60, "device": "mac"}], "notes_done": ["k", "l"]}}, "out": {"seq": 9, "sessions": [{"id": "a", "used_s": 600}, {"id": "b", "used_s": 60}], "sits": [{"id": "s"}, {"id": "t"}], "notes": [{"id": "n"}, {"id": "m"}], "plans": [{"id": "p"}, {"id": "q"}], "notes_done": ["k", "l"]}},
+      {"name": "Its file was deleted, but the Mac has seen one", "in": {"drive": {"mac": {"seen": {"phone": 9}}}}, "out": {"device": "phone", "seq": 9, "sessions": [], "lost_day": "2031-01-07"}}
+    ]
+  },
+  {
+    "function": "prune",
+    "about": "The live files hold 7 days",
+    "base": {},
+    "cases": [
+      {"name": "Today and six days before stay", "in": {"today": "2031-01-07", "sessions": [{"id": "new", "kind": "aimless"}, {"id": "edge", "kind": "aimless", "day": "2031-01-01"}, {"id": "old", "kind": "aimless", "day": "2030-12-31"}]}, "out": [{"id": "new"}, {"id": "edge"}]}
+    ]
+  },
+  {
+    "function": "openNotes",
+    "about": "Notes for later",
+    "base": {},
+    "cases": [
+      {"name": "From all devices, oldest first", "in": {"known": {"phone": {"notes": [{"id": "a", "written_at": "2031-01-07T12:00:00Z", "text": "look up the museum"}]}, "mac": {"notes": [{"id": "b", "written_at": "2031-01-07T10:00:00Z", "text": "look up the museum"}]}}}, "out": [{"id": "b"}, {"id": "a"}]},
+      {"name": "A tick on another device removes it", "in": {"known": {"phone": {"notes": [{"id": "a", "written_at": "2031-01-07T10:00:00Z", "text": "look up the museum"}, {"id": "c", "written_at": "2031-01-07T11:00:00Z", "text": "look up the museum"}]}, "mac": {"notes_done": ["a"]}}}, "out": [{"id": "c"}]}
+    ]
+  },
+  {
+    "function": "tidyNotes",
+    "about": "A device cleans up its own part of the notes",
+    "base": {},
+    "cases": [
+      {"name": "Its own ticked notes go, ticks for others stay while the note exists", "in": {"device": "phone", "known": {"phone": {"notes": [{"id": "a", "written_at": "2031-01-07T10:00:00Z", "text": "look up the museum"}, {"id": "b", "written_at": "2031-01-07T10:00:00Z", "text": "look up the museum"}], "notes_done": ["m", "gone"]}, "mac": {"notes": [{"id": "m", "written_at": "2031-01-07T10:00:00Z", "text": "look up the museum"}], "notes_done": ["a"]}}}, "out": {"notes": [{"id": "b"}], "notes_done": ["m"]}}
+    ]
+  },
+  {
+    "function": "nextRead",
+    "about": "How often a device looks at Drive",
+    "base": {},
+    "cases": [
+      {"name": "Once a minute in use, also without a connection", "in": {"in_use": true, "busy": 0}, "out": 60},
+      {"name": "Longer each time Google is busy", "in": {"in_use": true, "busy": 3}, "out": 480},
+      {"name": "At most every 16 minutes", "in": {"in_use": true, "busy": 40}, "out": 960},
+      {"name": "Not at all while asleep", "in": {"in_use": false, "busy": 0}, "out": null}
+    ]
+  },
+  {
+    "function": "checkOf",
+    "about": "The check at the start of every file (FNV-1a, 32 bit, over UTF-8 bytes)",
+    "base": {},
+    "cases": [
+      {"name": "\"\"", "in": {"text": ""}, "out": "811c9dc5"},
+      {"name": "\"a\"", "in": {"text": "a"}, "out": "e40c292c"},
+      {"name": "\"foobar\"", "in": {"text": "foobar"}, "out": "bf9cf968"},
+      {"name": "\"\\\"app\\\":\\\"kekkai-sync\\\"}\"", "in": {"text": "\"app\":\"kekkai-sync\"}"}, "out": "b8df6687"},
+      {"name": "\"東京の宿\"", "in": {"text": "東京の宿"}, "out": "e961a311"},
+      {"name": "\"ü – “x”\"", "in": {"text": "ü – “x”"}, "out": "556942f2"}
+    ]
+  },
+  {
+    "function": "missingFiles",
+    "about": "Whose latest file isn't in Drive",
+    "base": {"device": "phone", "today": "2031-01-07"},
+    "cases": [
+      {"name": "All there", "in": {"known": {"phone": {}, "mac": {"seq": 5}, "pc": {"seq": 7}}, "found": {"mac": 5, "pc": 7}}, "out": []},
+      {"name": "Deleted: noticed today", "in": {"known": {"phone": {}, "mac": {"seq": 5}, "pc": {"seq": 7}}, "found": {"mac": 5}}, "out": [{"device": "pc", "seq": 7, "day": "2031-01-07"}]},
+      {"name": "Deleted before this device ever read it, but the Mac has", "in": {"known": {"phone": {}, "mac": {"seq": 5, "seen": {"pc": 7}}}, "found": {"mac": 5}}, "out": [{"device": "pc", "seq": 7, "day": "2031-01-07"}]},
+      {"name": "Replaced by an old one", "in": {"known": {"phone": {}, "mac": {"seq": 5}, "pc": {"seq": 7}}, "found": {"mac": 5, "pc": 6}}, "out": [{"device": "pc", "seq": 7, "day": "2031-01-07"}]},
+      {"name": "Replaced by one that is older than what the Mac has seen", "in": {"known": {"phone": {}, "mac": {"seq": 5, "seen": {"pc": 9}}, "pc": {"seq": 7}}, "found": {"mac": 5, "pc": 7}}, "out": [{"device": "pc", "seq": 9, "day": "2031-01-07"}]},
+      {"name": "Still missing the next day: the day it was noticed stays", "in": {"known": {"phone": {"missing": [{"device": "pc", "seq": 7, "day": "2031-01-06"}]}, "mac": {"seq": 5}, "pc": {"seq": 7}}, "found": {"mac": 5}}, "out": [{"device": "pc", "seq": 7, "day": "2031-01-06"}]},
+      {"name": "Still missing after months", "in": {"known": {"phone": {"missing": [{"device": "pc", "seq": 7, "day": "2030-10-01"}]}, "mac": {"seq": 5}, "pc": {"seq": 7}}, "found": {"mac": 5}}, "out": [{"device": "pc", "seq": 7, "day": "2030-10-01"}]},
+      {"name": "The Mac noticed it yesterday, this device only looks now", "in": {"known": {"phone": {}, "mac": {"seq": 5, "missing": [{"device": "pc", "seq": 7, "day": "2031-01-06"}]}, "pc": {"seq": 7}}, "found": {"mac": 5}}, "out": [{"device": "pc", "seq": 7, "day": "2031-01-06"}]},
+      {"name": "It is back", "in": {"known": {"phone": {"missing": [{"device": "pc", "seq": 7, "day": "2031-01-07"}]}, "mac": {"seq": 5}, "pc": {"seq": 8}}, "found": {"mac": 5, "pc": 8}}, "out": []},
+      {"name": "It was back in between and is gone again: that counts from today", "in": {"known": {"phone": {"missing": [{"device": "pc", "seq": 7, "day": "2031-01-06"}]}, "mac": {"seq": 5}, "pc": {"seq": 8}}, "found": {"mac": 5}}, "out": [{"device": "pc", "seq": 8, "day": "2031-01-07"}]},
+      {"name": "Still missing, but the Mac has seen a newer one since: that counts from today", "in": {"known": {"phone": {"missing": [{"device": "pc", "seq": 7, "day": "2031-01-06"}]}, "mac": {"seq": 5, "seen": {"pc": 8}}, "pc": {"seq": 7}}, "found": {"mac": 5}}, "out": [{"device": "pc", "seq": 8, "day": "2031-01-07"}]},
+      {"name": "The Mac's file has been missing since yesterday, the PC's since today", "in": {"known": {"phone": {"missing": [{"device": "mac", "seq": 9, "day": "2031-01-06"}]}, "mac": {"seq": 9}, "pc": {"seq": 7}}, "found": {}}, "out": [{"device": "mac", "seq": 9, "day": "2031-01-06"}, {"device": "pc", "seq": 7, "day": "2031-01-07"}]},
+      {"name": "Noticed with a clock that was far ahead: today", "in": {"known": {"phone": {"missing": [{"device": "pc", "seq": 7, "day": "2040-01-01"}]}, "mac": {"seq": 5}, "pc": {"seq": 7}}, "found": {"mac": 5}}, "out": [{"device": "pc", "seq": 7, "day": "2031-01-07"}]},
+      {"name": "A device that was never set up isn't missing", "in": {"known": {"phone": {}, "mac": {"seq": 5}}, "found": {"mac": 5}}, "out": []},
+      {"name": "The very first device: nothing is missing", "in": {"known": {"phone": {}}, "found": {}}, "out": []},
+      {"name": "After a reinstall it remembers nothing, the others do", "in": {"known": {"mac": {"seq": 5, "seen": {"phone": 3}}}, "found": {"mac": 5}}, "out": []}
+    ]
+  }
+]

@@ -1,0 +1,5 @@
+{
+  "file": { "app": "kekkai-sync", "contract": 1, "seq": 1000, "written_at": "2031-01-07T09:00:00Z", "guard_version": "0.0.0", "policy_seen": 0, "seen": {}, "sessions": [], "plans": [], "notes": [], "notes_done": [], "missing": [] },
+  "phone_file": { "tz": "Europe/Berlin", "day": { "date": "2031-01-07", "began_at": "2031-01-07T03:00:00Z" }, "sits": [] },
+  "session": { "id": "x", "day": "2031-01-07", "state": "ended", "granted_s": 0, "used_s": 0, "beat_at": "2031-01-07T09:00:00Z" }
+}

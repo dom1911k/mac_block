@@ -1,0 +1,124 @@
+[
+  {
+    "function": "eveningSitAt",
+    "about": "When the evening sit is long enough. Berlin is one hour ahead of these times",
+    "base": {"today": "2031-01-07", "tz": "Europe/Berlin", "rules": {}},
+    "cases": [
+      {"name": "15 minutes at 18:00 count after 12", "in": {"activity": [{"from": "2031-01-07T17:00:00Z", "to": "2031-01-07T17:15:00Z"}]}, "out": "2031-01-07T17:12:00Z"},
+      {"name": "11 minutes aren't enough", "in": {"activity": [{"from": "2031-01-07T17:00:00Z", "to": "2031-01-07T17:11:00Z"}]}, "out": null},
+      {"name": "Exactly 12 minutes are", "in": {"activity": [{"from": "2031-01-07T17:00:00Z", "to": "2031-01-07T17:12:00Z"}]}, "out": "2031-01-07T17:12:00Z"},
+      {"name": "A morning sit alone is not an evening sit", "in": {"activity": [{"from": "2031-01-07T06:00:00Z", "to": "2031-01-07T06:30:00Z"}]}, "out": null},
+      {"name": "A morning sit doesn't hide the evening one", "in": {"activity": [{"from": "2031-01-07T06:00:00Z", "to": "2031-01-07T06:30:00Z"}, {"from": "2031-01-07T19:00:00Z", "to": "2031-01-07T19:15:00Z"}]}, "out": "2031-01-07T19:12:00Z"},
+      {"name": "Only the part after 17:00 counts", "in": {"activity": [{"from": "2031-01-07T15:50:00Z", "to": "2031-01-07T16:11:00Z"}]}, "out": null},
+      {"name": "Begun before 17:00, long enough after it", "in": {"activity": [{"from": "2031-01-07T15:50:00Z", "to": "2031-01-07T16:20:00Z"}]}, "out": "2031-01-07T16:12:00Z"},
+      {"name": "Two short ones add up", "in": {"activity": [{"from": "2031-01-07T17:00:00Z", "to": "2031-01-07T17:07:00Z"}, {"from": "2031-01-07T19:00:00Z", "to": "2031-01-07T19:08:00Z"}]}, "out": "2031-01-07T19:05:00Z"},
+      {"name": "Two apps at the same time count once", "in": {"activity": [{"from": "2031-01-07T17:00:00Z", "to": "2031-01-07T17:08:00Z"}, {"from": "2031-01-07T17:04:00Z", "to": "2031-01-07T17:10:00Z"}]}, "out": null},
+      {"name": "Long enough at 22:30 exactly", "in": {"activity": [{"from": "2031-01-07T21:18:00Z", "to": "2031-01-07T21:40:00Z"}]}, "out": "2031-01-07T21:30:00Z"},
+      {"name": "One minute later is too late", "in": {"activity": [{"from": "2031-01-07T21:19:00Z", "to": "2031-01-07T21:40:00Z"}]}, "out": null},
+      {"name": "After midnight is too late", "in": {"activity": [{"from": "2031-01-07T23:30:00Z", "to": "2031-01-07T23:50:00Z"}]}, "out": null},
+      {"name": "After 04:00 it's the next day", "in": {"activity": [{"from": "2031-01-08T02:55:00Z", "to": "2031-01-08T03:20:00Z"}]}, "out": null},
+      {"name": "The next evening doesn't count for today", "in": {"activity": [{"from": "2031-01-08T17:00:00Z", "to": "2031-01-08T17:20:00Z"}]}, "out": null},
+      {"name": "Evening in Tokyo is a different time", "in": {"tz": "Asia/Tokyo", "activity": [{"from": "2031-01-07T08:00:00Z", "to": "2031-01-07T08:15:00Z"}]}, "out": "2031-01-07T08:12:00Z"},
+      {"name": "A threshold of 5 minutes", "in": {"rules": {"sit_min": 5}, "activity": [{"from": "2031-01-07T17:00:00Z", "to": "2031-01-07T17:06:00Z"}]}, "out": "2031-01-07T17:05:00Z"}
+    ]
+  },
+  {
+    "function": "tappedSitAt",
+    "about": "I sat without the phone",
+    "base": {"today": "2031-01-07", "tz": "Europe/Berlin", "rules": {}},
+    "cases": [
+      {"name": "Counts 12 minutes after the tap", "in": {"tapped_at": "2031-01-07T18:00:00Z"}, "out": "2031-01-07T18:12:00Z"},
+      {"name": "Tapped at 16:55 it's no evening sit", "in": {"tapped_at": "2031-01-07T15:55:00Z"}, "out": null}
+    ]
+  },
+  {
+    "function": "counts",
+    "about": "When a countdown runs",
+    "base": {},
+    "cases": [
+      {"name": "In front and in use", "in": {"visible": true, "in_use": true, "playing": false}, "out": true},
+      {"name": "In front, nobody there", "in": {"visible": true, "in_use": false, "playing": false}, "out": false},
+      {"name": "A video plays while nobody touches the device", "in": {"visible": true, "in_use": false, "playing": true}, "out": true},
+      {"name": "Left, but the video goes on in a small window", "in": {"visible": false, "in_use": true, "playing": true}, "out": true},
+      {"name": "Left", "in": {"visible": false, "in_use": true, "playing": false}, "out": false}
+    ]
+  },
+  {
+    "function": "beat",
+    "about": "A device's own open session",
+    "base": {},
+    "cases": [
+      {"name": "A minute later", "in": {"session": {"id": "a", "kind": "aimless", "state": "open", "granted_s": 600, "used_s": 100, "beat_at": "2031-01-07T10:00:00Z"}, "seconds": 60, "now": "2031-01-07T10:01:00Z"}, "out": {"used_s": 160, "state": "open", "beat_at": "2031-01-07T10:01:00Z"}},
+      {"name": "Open but not in front: time stands still", "in": {"session": {"id": "a", "kind": "aimless", "state": "open", "granted_s": 600, "used_s": 100, "beat_at": "2031-01-07T10:00:00Z"}, "seconds": 0, "now": "2031-01-07T10:01:00Z"}, "out": {"used_s": 100, "state": "open"}},
+      {"name": "At zero it ends", "in": {"session": {"id": "a", "kind": "aimless", "state": "open", "granted_s": 600, "used_s": 580, "beat_at": "2031-01-07T10:00:00Z"}, "seconds": 60, "now": "2031-01-07T10:01:00Z"}, "out": {"used_s": 600, "state": "ended"}},
+      {"name": "After a gap of 1:59 it goes on", "in": {"session": {"id": "a", "kind": "aimless", "state": "open", "granted_s": 600, "used_s": 100, "beat_at": "2031-01-07T10:00:00Z"}, "seconds": 10, "now": "2031-01-07T10:01:59Z"}, "out": {"used_s": 110, "state": "open"}},
+      {"name": "After a gap of 2 minutes (lid closed) it ends", "in": {"session": {"id": "a", "kind": "aimless", "state": "open", "granted_s": 600, "used_s": 100, "beat_at": "2031-01-07T10:00:00Z"}, "seconds": 10, "now": "2031-01-07T10:02:00Z"}, "out": {"used_s": 110, "state": "ended"}},
+      {"name": "An ended session doesn't change", "in": {"session": {"id": "a", "kind": "aimless", "state": "ended", "granted_s": 600, "used_s": 100, "beat_at": "2031-01-07T10:00:00Z"}, "seconds": 60, "now": "2031-01-07T10:01:00Z"}, "out": {"used_s": 100, "state": "ended", "beat_at": "2031-01-07T10:00:00Z"}}
+    ]
+  },
+  {
+    "function": "sortApp",
+    "about": "What an app on the phone counts as",
+    "base": {},
+    "cases": [
+      {"name": "A new app nobody knows is open", "in": {"system": false, "browser": null, "rules": {"closed": ["aimless:video.example", "aimless:app.example.video", "streaming:films.example", "shopping:app.example.shop", "marketplace:market.example", "chess:chess.example", "bypass:proxy.example", "filtered:hidden.example"], "tools": ["app.example.airline"], "door_places": ["mail:post.example", "claude:code.example"]}, "app": "app.example.museum"}, "out": "open"},
+      {"name": "A name that sounds like video changes nothing", "in": {"system": false, "browser": null, "rules": {"closed": ["aimless:video.example", "aimless:app.example.video", "streaming:films.example", "shopping:app.example.shop", "marketplace:market.example", "chess:chess.example", "bypass:proxy.example", "filtered:hidden.example"], "tools": ["app.example.airline"], "door_places": ["mail:post.example", "claude:code.example"]}, "app": "app.example.video.editor"}, "out": "open"},
+      {"name": "A known aimless app is closed", "in": {"system": false, "browser": null, "rules": {"closed": ["aimless:video.example", "aimless:app.example.video", "streaming:films.example", "shopping:app.example.shop", "marketplace:market.example", "chess:chess.example", "bypass:proxy.example", "filtered:hidden.example"], "tools": ["app.example.airline"], "door_places": ["mail:post.example", "claude:code.example"]}, "app": "app.example.video"}, "out": "aimless"},
+      {"name": "A shopping app is closed", "in": {"system": false, "browser": null, "rules": {"closed": ["aimless:video.example", "aimless:app.example.video", "streaming:films.example", "shopping:app.example.shop", "marketplace:market.example", "chess:chess.example", "bypass:proxy.example", "filtered:hidden.example"], "tools": ["app.example.airline"], "door_places": ["mail:post.example", "claude:code.example"]}, "app": "app.example.shop"}, "out": "shopping"},
+      {"name": "Chrome opens through a door", "in": {"system": false, "browser": "chrome", "rules": {"closed": ["aimless:video.example", "aimless:app.example.video", "streaming:films.example", "shopping:app.example.shop", "marketplace:market.example", "chess:chess.example", "bypass:proxy.example", "filtered:hidden.example"], "tools": ["app.example.airline"], "door_places": ["mail:post.example", "claude:code.example"]}, "app": "app.example.chrome"}, "out": "web"},
+      {"name": "Any other browser stays closed", "in": {"system": false, "browser": "other", "rules": {"closed": ["aimless:video.example", "aimless:app.example.video", "streaming:films.example", "shopping:app.example.shop", "marketplace:market.example", "chess:chess.example", "bypass:proxy.example", "filtered:hidden.example"], "tools": ["app.example.airline"], "door_places": ["mail:post.example", "claude:code.example"]}, "app": "app.example.browser"}, "out": "other_browser"},
+      {"name": "Marked as Tool", "in": {"system": false, "browser": null, "rules": {"closed": ["aimless:video.example", "aimless:app.example.video", "streaming:films.example", "shopping:app.example.shop", "marketplace:market.example", "chess:chess.example", "bypass:proxy.example", "filtered:hidden.example"], "tools": ["app.example.airline"], "door_places": ["mail:post.example", "claude:code.example"]}, "app": "app.example.airline"}, "out": "tool"},
+      {"name": "What Android itself needs is never closed, even if a list says so", "in": {"system": true, "browser": null, "rules": {"closed": ["aimless:app.example.phone"]}, "app": "app.example.phone"}, "out": "system"},
+      {"name": "Tool wins over a list", "in": {"system": false, "browser": null, "rules": {"closed": ["shopping:app.example.airline"], "tools": ["app.example.airline"], "door_places": ["mail:post.example", "claude:code.example"]}, "app": "app.example.airline"}, "out": "tool"}
+    ]
+  },
+  {
+    "function": "sortSite",
+    "about": "What a site counts as",
+    "base": {"rules": {"closed": ["aimless:video.example", "aimless:app.example.video", "streaming:films.example", "shopping:app.example.shop", "marketplace:market.example", "chess:chess.example", "bypass:proxy.example", "filtered:hidden.example"], "tools": ["app.example.airline"], "door_places": ["mail:post.example", "claude:code.example"]}},
+    "cases": [
+      {"name": "An ordinary site", "in": {"site": "museum.example"}, "out": "web"},
+      {"name": "An aimless site", "in": {"site": "video.example"}, "out": "aimless"},
+      {"name": "Its subdomains", "in": {"site": "m.video.example"}, "out": "aimless"},
+      {"name": "A longer name that only ends the same", "in": {"site": "myvideo.example"}, "out": "web"},
+      {"name": "A site behind a door", "in": {"site": "post.example"}, "out": "mail"},
+      {"name": "Claude and coding has its own meter", "in": {"site": "code.example"}, "out": "claude"},
+      {"name": "A mirror site", "in": {"site": "proxy.example"}, "out": "bypass"},
+      {"name": "On two lists the stricter one counts", "in": {"site": "market.example", "rules": {"closed": ["marketplace:market.example", "aimless:market.example"]}}, "out": "aimless"},
+      {"name": "A closed site can't slip in through a door", "in": {"site": "video.example", "rules": {"closed": ["aimless:video.example"], "door_places": ["mail:video.example"]}}, "out": "aimless"}
+    ]
+  },
+  {
+    "function": "mayStay",
+    "about": "What may be on screen while a door is open",
+    "base": {"rules": {}},
+    "cases": [
+      {"name": "The chosen aimless place", "in": {"door": "aimless", "chosen": "video.example", "place": "video.example", "category": "aimless"}, "out": true},
+      {"name": "A link to another aimless place", "in": {"door": "aimless", "chosen": "video.example", "place": "forum.example", "category": "aimless"}, "out": false},
+      {"name": "A link to an ordinary site", "in": {"door": "aimless", "chosen": "video.example", "place": "museum.example", "category": "web"}, "out": false},
+      {"name": "Something else: from site to site", "in": {"door": "something_else", "chosen": "web", "place": "museum.example", "category": "web"}, "out": true},
+      {"name": "Something else: an aimless site ends the visit", "in": {"door": "something_else", "chosen": "web", "place": "video.example", "category": "aimless"}, "out": false},
+      {"name": "Something else for one shopping app doesn't open another", "in": {"door": "something_else", "chosen": "app.example.shop", "place": "app.example.store", "category": "shopping"}, "out": false},
+      {"name": "Urgent: the aimless list stays shut", "in": {"door": "urgent", "chosen": "web", "place": "video.example", "category": "aimless"}, "out": false},
+      {"name": "Urgent for one app doesn't open the web", "in": {"door": "urgent", "chosen": "app.example.shop", "place": "museum.example", "category": "web"}, "out": false},
+      {"name": "Planned session: chess stays closed", "in": {"door": "planned", "chosen": "web", "place": "chess.example", "category": "chess"}, "out": false},
+      {"name": "Planned session: Claude needs its own session beside it", "in": {"door": "planned", "chosen": "web", "place": "ai.example", "category": "claude"}, "out": false},
+      {"name": "A fixed door: its own sites", "in": {"door": "mail", "chosen": null, "place": "post.example", "category": "mail"}, "out": true},
+      {"name": "A fixed door: nothing else", "in": {"door": "mail", "chosen": null, "place": "museum.example", "category": "web"}, "out": false},
+      {"name": "Everyday tools are open behind every door", "in": {"door": "aimless", "chosen": "video.example", "place": "app.example.phone", "category": "system"}, "out": true},
+      {"name": "What the category filter blocks is closed behind every door", "in": {"door": "urgent", "chosen": "web", "place": "hidden.example", "category": "filtered"}, "out": false}
+    ]
+  },
+  {
+    "function": "customTab",
+    "about": "Links that open in a Custom Tab on the phone",
+    "base": {"rules": {"tab_places": ["lessons.example"]}},
+    "cases": [
+      {"name": "A link from a messenger", "in": {"from_payment_app": false, "site": "museum.example", "category": "web"}, "out": {"open": false, "why": "not_behind_this_door"}},
+      {"name": "The named exception for lessons", "in": {"from_payment_app": false, "site": "lessons.example", "category": "web"}, "out": {"open": true, "wait_s": 0, "seconds": null}},
+      {"name": "Its subdomain", "in": {"from_payment_app": false, "site": "www.lessons.example", "category": "web"}, "out": {"open": true, "wait_s": 0, "seconds": null}},
+      {"name": "The payment page of a travel app", "in": {"from_payment_app": true, "site": "pay.example", "category": "web"}, "out": {"open": true, "wait_s": 0, "seconds": 300}},
+      {"name": "A payment app can't open the aimless list", "in": {"from_payment_app": true, "site": "video.example", "category": "aimless"}, "out": {"open": false, "why": "not_behind_this_door"}}
+    ]
+  }
+]

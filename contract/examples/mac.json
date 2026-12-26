@@ -1,0 +1,64 @@
+{
+  "app": "kekkai-sync",
+  "contract": 1,
+  "device": "mac",
+  "seq": 1925570400,
+  "written_at": "2031-01-07T16:40:00Z",
+  "guard_version": "0.5.0",
+  "policy_seen": 7,
+  "seen": {
+    "pc": 1925561000,
+    "phone": 1925570300
+  },
+  "sessions": [
+    {
+      "id": "mac-01c2",
+      "day": "2031-01-07",
+      "kind": "something_else",
+      "state": "ended",
+      "started_at": "2031-01-07T16:20:10Z",
+      "place": "web",
+      "granted_s": 1200,
+      "used_s": 540,
+      "beat_at": "2031-01-07T16:30:00Z",
+      "answer": "found"
+    },
+    {
+      "id": "mac-01c3",
+      "day": "2031-01-07",
+      "kind": "chess",
+      "state": "cancelled",
+      "claimed_at": "2031-01-07T16:39:50Z",
+      "place": "chess.example",
+      "granted_s": 0,
+      "used_s": 0,
+      "beat_at": "2031-01-07T16:39:50Z"
+    }
+  ],
+  "plans": [
+    {
+      "id": "mac-p4",
+      "created_at": "2031-01-07T16:35:00Z",
+      "purpose": "compare trains and rooms",
+      "date": "2031-01-09",
+      "start": "19:00",
+      "minutes": 60,
+      "device": "mac"
+    }
+  ],
+  "notes": [
+    {
+      "id": "mac-n2",
+      "written_at": "2031-01-07T16:38:00Z",
+      "text": "opening hours of the museum"
+    }
+  ],
+  "notes_done": [],
+  "missing": [
+    {
+      "device": "pc",
+      "seq": 1925561000,
+      "day": "2031-01-06"
+    }
+  ]
+}

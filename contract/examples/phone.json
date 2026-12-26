@@ -1,0 +1,67 @@
+{
+  "app": "kekkai-sync",
+  "contract": 1,
+  "device": "phone",
+  "seq": 1925579100,
+  "written_at": "2031-01-07T19:05:00Z",
+  "guard_version": "0.1.0",
+  "policy_seen": 7,
+  "seen": {
+    "mac": 1925570400,
+    "pc": 1925575000
+  },
+  "sessions": [
+    {
+      "id": "phone-9b01",
+      "day": "2031-01-07",
+      "kind": "aimless",
+      "state": "ended",
+      "claimed_at": "2031-01-07T12:10:00Z",
+      "started_at": "2031-01-07T12:10:06Z",
+      "place": "app.example.video",
+      "granted_s": 600,
+      "used_s": 80,
+      "beat_at": "2031-01-07T12:11:26Z"
+    }
+  ],
+  "plans": [],
+  "notes": [
+    {
+      "id": "phone-n1",
+      "written_at": "2031-01-07T09:00:00Z",
+      "text": "which plug for the lamp"
+    }
+  ],
+  "notes_done": [],
+  "missing": [],
+  "tz": "Europe/Berlin",
+  "day": {
+    "date": "2031-01-07",
+    "began_at": "2031-01-07T03:00:00Z"
+  },
+  "sits": [
+    {
+      "id": "phone-s1",
+      "day": "2031-01-07",
+      "counts_at": "2031-01-07T06:12:00Z",
+      "evening": false
+    },
+    {
+      "id": "phone-s2",
+      "day": "2031-01-07",
+      "counts_at": "2031-01-07T17:42:00Z",
+      "evening": true
+    }
+  ],
+  "policy": {
+    "version": 7,
+    "rules": {
+      "aimless_min": 20,
+      "closed": [
+        "aimless:video.example",
+        "aimless:app.example.video",
+        "aimless:forum.example"
+      ]
+    }
+  }
+}
