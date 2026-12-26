@@ -154,8 +154,38 @@ yes "…not claude.ai"                   refused claude.ai
 yes "…the open web stays closed"       refused example.com
 yes "it was recorded"                  bash -c "sudo grep -q '\"door\":\"mail\"' '$BASE/history.jsonl'"
 sleep 2; shot 2-mail
+# Drags the small timer like a hand would. "still": is it where it was left?
+cat > /tmp/drag.swift <<'S'
+import CoreGraphics
+import Foundation
+func timer() -> CGRect {
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let own = all.filter { ($0[kCGWindowOwnerName as String] as? String ?? "").hasPrefix("Intent") }
+    return own.compactMap { CGRect(dictionaryRepresentation: $0[kCGWindowBounds as String] as! CFDictionary) }.first { $0.width == 300 } ?? .zero
+}
+let file = "/tmp/timer.txt", a = timer()
+if CommandLine.arguments.contains("still") {
+    exit((try? String(contentsOfFile: file, encoding: .utf8)) == "\(a.maxX) \(a.minY)" ? 0 : 1)
+}
+func mouse(_ t: CGEventType, _ p: CGPoint) {
+    CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+    usleep(60_000)
+}
+let from = CGPoint(x: a.midX + 20, y: a.minY + 6)
+mouse(.mouseMoved, from); mouse(.leftMouseDown, from)
+for i in 1...20 { mouse(.leftMouseDragged, CGPoint(x: from.x - CGFloat(i * 15), y: from.y + CGFloat(i * 10))) }
+mouse(.leftMouseUp, CGPoint(x: from.x - 300, y: from.y + 200))
+sleep(3)
+let b = timer()
+try? "\(b.maxX) \(b.minY)".write(toFile: file, atomically: true, encoding: .utf8)
+print(a, b)
+exit(a.width == 300 && abs(b.minX - a.minX + 300) < 30 && abs(b.minY - a.minY - 200) < 30 ? 0 : 1)
+S
+swiftc -o /tmp/drag /tmp/drag.swift
+yes "the timer can be dragged"         /tmp/drag
 yes "the refused site is offered"      bash -c "intentmode send mypage | grep -q example.com"
 yes "Claude opens, Mail closes"        send open --door claude
+yes "…the timer is where it was left"  until_ok 5 /tmp/drag still
 yes "…claude.ai"                       opens claude.ai
 yes "…pypi.org loads"                  loads https://pypi.org
 yes "…not mail.google.com"             refused mail.google.com

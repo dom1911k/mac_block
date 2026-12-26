@@ -45,6 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windows: [KioskWindow] = []
     private var panel: CornerPanel?
     private var host: NSHostingView<CornerView>?
+    /// Where the timer was put last. If it's somewhere else now, it was dragged.
+    private var placed: NSRect?
     private var menuItem: NSStatusItem?
     private var timer: Timer?
     private var warned = false
@@ -106,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel?.orderOut(nil)
         panel = nil
         host = nil
+        placed = nil
         if let m = menuItem { NSStatusBar.system.removeStatusItem(m) }
         menuItem = nil
         if new != .locked {
@@ -171,10 +174,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             host = h
         }
         guard let p = panel, let h = host else { return }
-        let size = h.fittingSize
-        if let area = NSScreen.main?.visibleFrame {
-            let frame = NSRect(x: area.maxX - size.width - 16, y: area.maxY - size.height - 16, width: size.width, height: size.height)
+        // It can be dragged anywhere, and is there again next time.
+        if let placed, p.frame.origin != placed.origin, NSEvent.pressedMouseButtons == 0 {
+            UserDefaults.standard.set([p.frame.maxX, p.frame.maxY], forKey: "corner")
+        }
+        if NSEvent.pressedMouseButtons == 0 || placed == nil, let main = NSScreen.main {
+            let size = h.fittingSize
+            let kept = (UserDefaults.standard.array(forKey: "corner") as? [Double]).map { NSPoint(x: $0[0], y: $0[1]) }
+            // Always fully on a screen, also after a monitor was unplugged.
+            let area = (NSScreen.screens.first { s in kept.map { s.frame.insetBy(dx: -1, dy: -1).contains($0) } ?? false } ?? main).visibleFrame
+            let right = min(max(kept?.x ?? area.maxX - 16, area.minX + size.width), area.maxX)
+            let top = min(max(kept?.y ?? area.maxY - 16, area.minY + size.height), area.maxY)
+            let frame = NSRect(x: (right - size.width).rounded(), y: (top - size.height).rounded(), width: size.width, height: size.height)
             if p.frame != frame { p.setFrame(frame, display: true) }
+            placed = p.frame
         }
         if !p.isVisible { p.orderFrontRegardless() }
     }
