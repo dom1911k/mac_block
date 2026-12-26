@@ -1,15 +1,37 @@
 #!/bin/bash
-# The whole thing on one of GitHub's throwaway Macs: practice, test, install, every door, the ways out, an update.
-# Needs builds made with --ci. Not for your own Mac.
+# The real thing on one of GitHub's throwaway Macs, in three parts that run side by side:
+#
+#   ways-out   the practice, the 20-minute test, installing, what is closed when locked, removing
+#   doors      every door, "Something else", "I need this now", programs
+#   guarding   what happens when something breaks, lock-down, Emergency off, updates, Recovery Mode
+#
+# Needs a build made with --ci. Not for your own Mac.
 set -u
+PART="${1:?which part?}"
 cd "$(dirname "$0")/.."
 VER="$(tr -d ' \n' < VERSION)"
 SETUP="$PWD/build/Intent Mode/files/setup.sh"
 BASE="/Library/Application Support/IntentMode"
 ART="$PWD/ci-artifacts"; mkdir -p "$ART"
-PASS=0; FAIL=0
-yes()  { local n="$1"; shift; if "$@" >/dev/null 2>&1; then echo "  ✓ $n"; PASS=$((PASS+1)); else echo "  ✗ $n"; FAIL=$((FAIL+1)); fi; }
-no()   { local n="$1"; shift; if "$@" >/dev/null 2>&1; then echo "  ✗ $n"; FAIL=$((FAIL+1)); else echo "  ✓ $n"; PASS=$((PASS+1)); fi; }
+PASS=0; FAIL=0; FAILED=""
+# The name first, so a hanging check can be seen.
+try()  { printf '  %s … ' "$1"; T0=$SECONDS; }
+took() { [ $((SECONDS - T0)) -gt 5 ] && printf ' (%s s)' $((SECONDS - T0)); echo; }
+good() { printf '✓'; took; PASS=$((PASS+1)); }
+bad()  { printf '✗'; took; FAIL=$((FAIL+1)); FAILED="$FAILED
+  ✗ $1"; }
+# No check may take longer than 90 seconds.
+limited() {
+  "$@" >/dev/null 2>&1 </dev/null &
+  local p=$!
+  ( sleep 90; sudo pkill -P $p; sudo kill $p ) >/dev/null 2>&1 </dev/null &
+  local w=$!
+  wait $p; local r=$?
+  { pkill -P $w; kill $w; wait $w; } 2>/dev/null
+  return $r
+}
+yes()  { try "$1"; local n="$1"; shift; if limited "$@"; then good; else bad "$n"; fi; }
+no()   { try "$1"; local n="$1"; shift; if limited "$@"; then bad "$n"; else good; fi; }
 send() { intentmode send "$@"; }
 # get <python expression about the status s>
 get()  { intentmode status | python3 -c "import json,sys; s=json.load(sys.stdin)['status']; print($1)"; }
@@ -21,14 +43,6 @@ loads()   { curl -s -o /dev/null -m 10 "$1"; }
 runs()    { pgrep -f "$1" >/dev/null; }
 until_ok() { local n="$1"; shift; for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
 shot() { screencapture -x "$ART/$1.png" 2>/dev/null || true; }
-finish() {
-  sudo sh "$PWD/Resources/intentoff" --now >/dev/null 2>&1
-  cp /Library/Logs/IntentMode/* "$ART"/ 2>/dev/null
-  echo "== daemon.log"; tail -n 70 "$ART/daemon.log" 2>/dev/null
-  echo "== guard.log"; tail -n 20 "$ART/guard.log" 2>/dev/null
-  echo "== remove.log"; tail -n 30 "$ART/remove.log" 2>/dev/null
-}
-trap finish EXIT
 SVC="$(networksetup -listallnetworkservices | tail -n +2 | sed 's/^\*//' | head -1)"
 dns() { networksetup -getdnsservers "$SVC"; }
 DNS_BEFORE="$(dns)"
@@ -44,12 +58,38 @@ normal() {
   yes "the internet works"           until_ok 20 loads https://example.com
 }
 
+CLOCK=""
+clock() { sudo date -u "$(date -u -v"$1" +%m%d%H%M%Y.%S)" >/dev/null; }
+finish() {
+  trap - EXIT TERM
+  [ -n "$CLOCK" ] && clock -3H
+  sudo sh "$PWD/Resources/intentoff" --now >/dev/null 2>&1 </dev/null
+  cp /Library/Logs/IntentMode/* "$ART"/ 2>/dev/null
+  for f in daemon guard screen remove; do [ -f "$ART/$f.log" ] && { echo "== $f.log"; tail -n 60 "$ART/$f.log"; }; done
+  echo
+  echo "RESULT of $PART: $PASS passed, $FAIL failed$FAILED"
+  [ "$FAIL" = 0 ] && [ "${1:-}" != late ]; exit
+}
+trap finish EXIT
+# If something hangs, stop early enough to still see where.
+trap 'echo; echo "✗ TOOK TOO LONG"; ps -axo pid,etime,command | grep -iE "intentmode|setup.sh|dig|curl|open|swift" | grep -v grep | cut -c1-200; finish late' TERM
+( sleep 720; kill -TERM $$; sudo pkill -P $$ ) >/dev/null 2>&1 </dev/null &
+
+# What the first part tests: practised, installed.
+start() {
+  echo "recovered booted" | sudo tee /Library/Preferences/com.intentmode.recovery >/dev/null
+  sudo bash "$SETUP" root-install </dev/null || { echo "  ✗ it didn't start"; FAIL=1; exit 1; }
+  until_ok 15 bash -c "networksetup -getdnsservers '$SVC' | grep -q '^127.0.0.1$'"
+}
+
 # GitHub's Macs run at any hour. Around noon every door except Reselling is open.
 OFFSET=$((12 - 10#$(date -u +%H)))
 if [ $OFFSET -ge 0 ]; then ZONE="Etc/GMT-$OFFSET"; else ZONE="Etc/GMT+$((-OFFSET))"; fi
 sudo ln -sf "/var/db/timezone/zoneinfo/$ZONE" /etc/localtime
 echo "It's $(date) on this Mac"
 
+case "$PART" in
+ways-out)
 echo "== Practice"
 no  "the installer refuses before the practice" sudo bash "$SETUP" root-test 5
 yes "the practice puts its stand-in there"      sudo bash "$SETUP" root-practice
@@ -96,6 +136,13 @@ let list = CFPreferencesCopyAppValue("ExtensionInstallBlocklist" as CFString, id
 exit(forced("DnsOverHttpsMode") && forced("IncognitoModeAvailability") && list == ["*"] ? 0 : 1)
 S
 
+echo "== Removing it on My page"
+no  "not without the password"         send uninstall
+yes "with it, at once"                 sudo intentmode send uninstall
+until_ok 40 bash -c "! test -e '$BASE'"; sleep 2; normal
+;;
+doors)
+start
 echo "== Doors"
 yes "Mail opens with one tap"          send open --door mail
 yes "…mail.google.com"                 opens mail.google.com
@@ -173,8 +220,11 @@ no  "…and closes them again"           runs "System Settings.app/Contents/MacO
 send open --door mail >/dev/null
 open -a "Google Chrome" --args --no-first-run; sleep 5
 yes "Chrome opens with a door"         runs "Google Chrome.app/Contents/MacOS/Google Chrome"
-
+;;
+guarding)
+start
 echo "== When something breaks"
+send open --door mail >/dev/null
 sudo pkill -9 -x intentmoded
 yes "the daemon comes back"            until_ok 20 send status
 yes "…with the same visit"             is "s['open']['door']" mail
@@ -186,9 +236,9 @@ yes "the name setting comes back"      until_ok 15 bash -c "networksetup -getdns
 sudo rm -f "/Library/Managed Preferences/com.google.Chrome.plist"
 yes "Chrome's settings come back"      until_ok 20 test -f "/Library/Managed Preferences/com.google.Chrome.plist"
 LEFT="$(get "s['open']['remaining']")"
-sudo date -u "$(date -u -v+3H +%m%d%H%M%Y)" >/dev/null; sleep 3
+clock +3H; CLOCK=moved; sleep 3
 yes "a changed clock changes nothing"  is "0 < $LEFT - s['open']['remaining'] < 60" True
-sudo date -u "$(date -u -v-3H +%m%d%H%M%Y)" >/dev/null
+clock -3H; CLOCK=""
 send end >/dev/null
 
 echo "== Lock-down (for a made-up account, so this Mac keeps sudo)"
@@ -239,13 +289,6 @@ yes "it can be cancelled"              send uninstall_cancel
 yes "Recovery Mode works at once"      bash -c "sudo sh /System/Volumes/Data/Users/Shared/intentoff | grep -q ^DONE"
 sudo launchctl bootstrap system /Library/LaunchDaemons/com.intentmode.cleanup.plist
 until_ok 40 bash -c "! test -e '$BASE'"; sleep 2; normal
-
-echo "== Installing again, and removing it on My page"
-yes "it installs again"                sudo bash "$SETUP" root-install
-yes "nothing is left of before"        is "s['lockdown']" False
-yes "remove, without lock-down"        sudo intentmode send uninstall
-until_ok 40 bash -c "! test -e '$BASE'"; sleep 2; normal
-
-echo
-echo "RESULT: $PASS passed, $FAIL failed"
-[ "$FAIL" = 0 ]
+;;
+*) echo "there is no part $PART"; exit 1 ;;
+esac

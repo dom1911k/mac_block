@@ -11,26 +11,14 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  rules:
-    # The shared rules and the Mac's own decisions.
+  package:
+    # The rules, the Mac's own decisions, and a build like the released one.
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Compile every program, and show all errors at once
-        run: |
-          bad=0
-          for t in intentmoded intentguard intentmode IntentScreen; do swift build --target $t -Xswiftc -DINTENTMODE_CI || bad=1; done
-          exit $bad
       - run: swift test
       - run: sudo bash scripts/test-intentoff.sh
-
-  package:
-    # A build like the released one.
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
       - run: bash scripts/build.sh "test"
       - name: The firewall accepts the rules
         run: sudo "build/IntentMode-$(cat VERSION)/bin/intentmoded" --self-test
@@ -38,22 +26,37 @@ jobs:
         run: bash scripts/check-release.sh
 
   functional:
-    # Installs it on a throwaway Mac and tries every door and every way out.
+    # Installs it on throwaway Macs and tries every door and every way out.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ways-out, doors, guarding]
+    name: ${{ matrix.part }}
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Build two versions
+      - name: Build
         run: |
           export INTENTMODE_SIGNING_PASSWORD="$(openssl rand -hex 32)"
-          V="$(cat VERSION)"
-          echo 9.9.9 > VERSION && bash scripts/build.sh --ci "a newer version"
-          echo "$V" > VERSION && bash scripts/build.sh --ci "test"
+          if [ "${{ matrix.part }}" = guarding ]; then
+            V="$(cat VERSION)"
+            echo 9.9.9 > VERSION && bash scripts/build.sh --ci "a newer version"
+            echo "$V" > VERSION
+          fi
+          bash scripts/build.sh --ci "test"
       - name: Pictures of every screen
-        run: '"build/IntentMode-$(cat VERSION)/IntentScreen.app/Contents/MacOS/IntentScreen" --pictures ci-artifacts/pictures'
-      - run: bash scripts/functional-test.sh
+        if: matrix.part == 'ways-out'
+        run: |
+          "build/IntentMode-$(cat VERSION)/IntentScreen.app/Contents/MacOS/IntentScreen" --pictures pictures
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'ways-out'
+        with:
+          name: pictures
+          path: pictures
+      - run: bash scripts/functional-test.sh ${{ matrix.part }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pictures-and-logs
+          name: logs-${{ matrix.part }}
           path: ci-artifacts
